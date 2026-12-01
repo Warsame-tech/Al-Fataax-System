@@ -6,7 +6,7 @@ import { pool, checkDatabase } from "../config/db.js";
 import { env } from "../config/env.js";
 import { audit } from "../middleware/auth.js";
 import { ah, id, text, optText, num, badRequest, conflict } from "../lib/http.js";
-import { ADMIN_ROLES, adminCan, requireAdminPerm, adminAudit, totpValid, newTotpSecret, totpUrl, planOf } from "../lib/platform.js";
+import { ADMIN_ROLES, adminCan, requireAdminPerm, adminAudit, totpValid, newTotpSecret, totpUrl } from "../lib/platform.js";
 import { platformRoutes } from "./adminPlatform.js";
 import { withTenant, forEachDatabase, registryOf, mirrorToTenant } from "../lib/tenancy.js";
 import { tenancyRoutes } from "./adminTenancy.js";
@@ -74,8 +74,7 @@ router.get("/overview", ah(async (req, res) => {
             (SELECT COUNT(*) FROM businesses WHERE status = 'suspended') suspended,
             (SELECT COUNT(*) FROM users) users,
             (SELECT COUNT(*) FROM businesses WHERE created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY)) new30,
-            (SELECT COUNT(*) FROM sales) sales, (SELECT COUNT(*) FROM invoices) invoices,
-            (SELECT COUNT(*) FROM trial_records WHERE status = 'active' AND end_date >= UTC_DATE()) trials`);
+            (SELECT COUNT(*) FROM sales) sales, (SELECT COUNT(*) FROM invoices) invoices`);
   // users, sales and invoices of businesses with their own database are counted there
   const extra = await forEachDatabase(async (p, { businessId }) => {
     if (!businessId) return null;
@@ -102,8 +101,7 @@ router.get("/businesses", ah(async (req, res) => {
     `SELECT b.id, b.name, b.slug, b.owner_name, b.phone, b.email, b.business_type, b.logo_path, b.status, b.created_at, dr.mode db_mode,
             (SELECT COUNT(*) FROM users u WHERE u.business_id = b.id) users,
             (SELECT COUNT(*) FROM sales s WHERE s.business_id = b.id) + (SELECT COUNT(*) FROM invoices i WHERE i.business_id = b.id) transactions,
-            (SELECT MAX(created_at) FROM audit_logs a WHERE a.business_id = b.id) last_activity,
-            (SELECT CONCAT(status, '|', end_date) FROM trial_records t WHERE t.business_id = b.id ORDER BY t.id DESC LIMIT 1) trial
+            (SELECT MAX(created_at) FROM audit_logs a WHERE a.business_id = b.id) last_activity
        FROM businesses b LEFT JOIN database_registry dr ON dr.business_id = b.id WHERE ${where.join(" AND ")} ORDER BY b.created_at DESC LIMIT 500`, params);
   for (const b of rows.filter((x) => x.db_mode === "dedicated" && x.status !== "pending" && x.status !== "provisioning")) {
     try {
@@ -114,9 +112,8 @@ router.get("/businesses", ah(async (req, res) => {
     } catch { /* database not reachable: shown as 0 */ }
   }
   res.json({ businesses: rows.map((b) => {
-    const [tStatus, tEnd] = String(b.trial || "|").split("|");
     return { id: b.id, name: b.name, slug: b.slug, database: b.db_mode || "shared", owner: b.owner_name, phone: b.phone, email: b.email, type: b.business_type, logoPath: b.logo_path, status: b.status,
-      createdAt: b.created_at, users: num(b.users), transactions: num(b.transactions), lastActivity: b.last_activity, trial: tStatus ? { status: tStatus, endDate: tEnd } : null };
+      createdAt: b.created_at, users: num(b.users), transactions: num(b.transactions), lastActivity: b.last_activity };
   }) });
 }));
 
@@ -142,14 +139,9 @@ router.get("/businesses/:id", ah(async (req, res) => {
   return { users, usage, logs, owner };
   }).catch(() => null) : null;
   const { users = [], usage = {}, logs = [], owner = null } = t || {};
-  const [[trial]] = await pool.query("SELECT start_date, end_date, status FROM trial_records WHERE business_id = ? ORDER BY id DESC LIMIT 1", [bid]);
   const r = await registryOf(bid);
   const [[job]] = await pool.query("SELECT status, step, error FROM provisioning_jobs WHERE business_id = ? ORDER BY id DESC LIMIT 1", [bid]);
-  // platform side: plan and payments, internal notes, support tickets
-  const plan = await planOf(pool, bid);
-  const [payments] = await pool.query(
-    `SELECT sp.id, sp.amount, sp.method, sp.reference, sp.period_start, sp.period_end, sp.paid_at, sp.notes, p.name plan, pa.username admin FROM subscription_payments sp
-       LEFT JOIN plans p ON p.id = sp.plan_id LEFT JOIN platform_admins pa ON pa.id = sp.admin_id WHERE sp.business_id = ? ORDER BY sp.paid_at DESC LIMIT 50`, [bid]);
+  // platform side: internal notes, support tickets
   const [notes] = await pool.query("SELECT n.id, n.note, n.created_at, pa.username admin FROM business_notes n LEFT JOIN platform_admins pa ON pa.id = n.admin_id WHERE n.business_id = ? ORDER BY n.id DESC", [bid]);
   const [tickets] = await pool.query("SELECT id, subject, status, priority, updated_at FROM support_tickets WHERE business_id = ? ORDER BY updated_at DESC LIMIT 20", [bid]);
   await pool.query("INSERT INTO audit_logs (platform_admin_id, business_id, action, ip) VALUES (?, ?, 'admin.viewed_business', ?)", [req.admin.id, bid, req.ip]);
@@ -161,12 +153,7 @@ router.get("/businesses/:id", ah(async (req, res) => {
     reachable: Boolean(t),
     users: users.map((u) => ({ id: u.id, fullName: u.full_name, username: u.username, status: u.status, role: u.role === 'owner' ? 'owner' : 'staff', roleName: u.role_name || null, lastLoginAt: u.last_login_at })),
     usage: Object.fromEntries(Object.entries(usage).map(([k, v]) => [k, num(v)])),
-    trial: trial || null,
     activity: logs.map((l) => ({ action: l.action, at: l.created_at, user: l.full_name })),
-    subscription: plan ? { planId: plan.id, plan: plan.name, cycle: plan.cycle, status: plan.status, periodEnd: plan.current_period_end,
-      price: num(plan.cycle === "yearly" ? plan.price_yearly : plan.price_monthly) } : null,
-    payments: payments.map((x) => ({ id: x.id, amount: num(x.amount), method: x.method, reference: x.reference, periodStart: x.period_start, periodEnd: x.period_end,
-      paidAt: x.paid_at, notes: x.notes, plan: x.plan, admin: x.admin })),
     notes: notes.map((n) => ({ id: n.id, note: n.note, at: n.created_at, admin: n.admin })),
     tickets: tickets.map((x) => ({ id: x.id, subject: x.subject, status: x.status, priority: x.priority, updatedAt: x.updated_at })),
     owner: owner ? { id: owner.id, username: owner.username } : null
@@ -187,18 +174,6 @@ router.patch("/businesses/:id", requireAdminPerm("businesses"), ah(async (req, r
   await mirrorToTenant(bid);
   await pool.query("INSERT INTO audit_logs (platform_admin_id, business_id, action, meta, ip) VALUES (?, ?, 'admin.business_status', ?, ?)",
     [req.admin.id, bid, JSON.stringify({ status, reason }), req.ip]);
-  res.json({ code: "saved" });
-}));
-
-/* PATCH /api/admin/businesses/:id/trial { days } — extend the business's trial by 1–90 days (from its end, or from today if it ended) */
-router.patch("/businesses/:id/trial", requireAdminPerm("businesses"), ah(async (req, res) => {
-  const bid = id(req.params.id);
-  const days = Number(req.body?.days);
-  if (!Number.isInteger(days) || days < 1 || days > 90) throw badRequest({ days: "invalidAmount" });
-  const [[t]] = await pool.query("SELECT id, end_date FROM trial_records WHERE business_id = ? ORDER BY id DESC LIMIT 1", [bid || 0]);
-  if (!t) return res.status(404).json({ code: "notFound" });
-  await pool.query("UPDATE trial_records SET end_date = DATE_ADD(GREATEST(end_date, UTC_DATE()), INTERVAL ? DAY), status = 'active' WHERE id = ?", [days, t.id]);
-  await pool.query("INSERT INTO audit_logs (platform_admin_id, business_id, action, meta, ip) VALUES (?, ?, 'admin.trial_extended', ?, ?)", [req.admin.id, bid, JSON.stringify({ days }), req.ip]);
   res.json({ code: "saved" });
 }));
 
@@ -275,21 +250,6 @@ router.get("/business-types", ah(async (req, res) => {
   const [rows] = await pool.query(
     `SELECT business_type type, COUNT(*) n, SUM(status = 'active') active, MAX(created_at) latest FROM businesses GROUP BY business_type ORDER BY n DESC`);
   res.json({ types: rows.map((r) => ({ type: r.type, count: num(r.n), active: num(r.active), latest: r.latest })) });
-}));
-
-/* GET /api/admin/trials?filter=active|ending|expired — trials (ending: active and ending within 7 days) */
-router.get("/trials", ah(async (req, res) => {
-  const f = req.query.filter;
-  const where = f === "ending" ? "t.status = 'active' AND t.end_date BETWEEN UTC_DATE() AND DATE_ADD(UTC_DATE(), INTERVAL 7 DAY)"
-    : f === "expired" ? "(t.status = 'expired' OR (t.status = 'active' AND t.end_date < UTC_DATE()))"
-    : "t.status = 'active' AND t.end_date >= UTC_DATE()";
-  const [rows] = await pool.query(
-    `SELECT t.business_id, t.start_date, t.end_date, t.status, DATEDIFF(t.end_date, UTC_DATE()) days_left, b.name, b.owner_name, b.phone, b.status business_status
-       FROM trial_records t JOIN businesses b ON b.id = t.business_id
-      WHERE t.id = (SELECT MAX(t2.id) FROM trial_records t2 WHERE t2.business_id = t.business_id) AND ${where}
-      ORDER BY t.end_date LIMIT 500`);
-  res.json({ trials: rows.map((r) => ({ businessId: r.business_id, name: r.name, owner: r.owner_name, phone: r.phone, businessStatus: r.business_status,
-    start: r.start_date, end: r.end_date, status: r.status, daysLeft: num(r.days_left) })) });
 }));
 
 /* GET /api/admin/users?q=&status= — every business user (name, username, business, role, last sign-in) — no passwords */
@@ -409,7 +369,7 @@ router.get("/audit", ah(async (req, res) => {
   res.json({ logs: rows.map((a) => ({ action: a.action, entity: a.entity, entityId: a.entity_id, ip: a.ip, at: a.created_at, business: a.business, user: a.user_name || (a.admin_name ? `admin:${a.admin_name}` : null) })) });
 }));
 
-platformRoutes(router);   // billing, support, announcements, reports, security, settings, export (routes/adminPlatform.js)
+platformRoutes(router);   // support, announcements, reports, security, settings, export (routes/adminPlatform.js)
 tenancyRoutes(router);    // register & provision businesses, hosting & domains, databases, backups, branches (routes/adminTenancy.js)
 
 export default router;

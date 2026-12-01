@@ -44,7 +44,7 @@ import searchRoutes from "./routes/search.js";
 import supportRoutes from "./routes/support.js";
 import accountingRoutes from "./routes/accounting.js";
 import pdfReportRoutes from "./routes/pdfReports.js";
-import { blockIpMiddleware, startBillingJob } from "./lib/platform.js";
+import { blockIpMiddleware } from "./lib/platform.js";
 import { tenantContext } from "./lib/tenancy.js";
 import { migrateAllBusinessDbs, recoverJobs } from "./lib/provisioning.js";
 import { startBackupJob } from "./lib/backups.js";
@@ -161,7 +161,6 @@ app.listen(env.port, async () => {
   if (db.ok) {
     await recoverJobs().catch(() => {});
     await migrateAllBusinessDbs().catch((e) => console.error("Business database upgrades failed:", e.code || e.message));   // each own database to the current schema
-    startBillingJob();   // trials / unpaid subscriptions, every hour (lib/platform.js)
     startBackupJob();    // daily backups when switched on (lib/backups.js)
   }
   console.log(db.ok

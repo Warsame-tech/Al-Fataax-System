@@ -35,7 +35,7 @@ router.post("/", limiter, async (req, res, next) => {
 router.get("/platform", async (req, res, next) => {
   try {
     const s = await platformSettings();
-    res.json({ contact: s.contact, disabledTypes: s.disabledTypes, trialDays: s.trialDays });
+    res.json({ contact: s.contact, disabledTypes: s.disabledTypes });
   } catch (err) { next(err); }
 });
 

@@ -69,9 +69,9 @@ export function LogoPicker({ file, current, onChange, onRemove, error }) {
 }
 
 /* ===================== register a business ===================== */
-const STEPS = ["business", "owner", "plan", "database", "review"];
+const STEPS = ["business", "owner", "branches", "database", "review"];
 const STEP_FIELDS = { business: ["name", "slug", "type", "phone", "email", "address"], owner: ["ownerName", "username", "ownerEmail", "ownerPhone", "password"],
-  plan: ["planId", "trialDays", "branchName", "maxBranches"], database: ["dbMode"] };
+  branches: ["branchName", "maxBranches"], database: ["dbMode"] };
 
 export function RegisterBusiness() {
   const { t } = useLanguage();
@@ -79,7 +79,7 @@ export function RegisterBusiness() {
   const setup = useApi("/api/admin/setup");
   const [step, setStep] = useState(0);
   const [f, setF] = useState({ name: "", slug: "", type: "", phone: "", email: "", address: "", ownerName: "", username: "", ownerEmail: "", ownerPhone: "", password: "",
-    planId: "", cycle: "monthly", trialDays: "", branchName: "", maxBranches: "", dbMode: "" });
+    branchName: "", maxBranches: "", dbMode: "" });
   const [slugTouched, setSlugTouched] = useState(false);
   const [logoFile, setLogoFile] = useState(null);
   const [slugState, setSlugState] = useState(null);
@@ -94,7 +94,7 @@ export function RegisterBusiness() {
     const timer = setTimeout(() => apiRequest(`/api/admin/slug-check?slug=${encodeURIComponent(f.slug)}&name=${encodeURIComponent(f.name)}`).then(setSlugState).catch(() => setSlugState(null)), 350);
     return () => clearTimeout(timer);
   }, [f.slug, f.name]);
-  useEffect(() => { if (s && !f.dbMode) setF((x) => ({ ...x, dbMode: s.dbMode, trialDays: String(s.trialDays ?? "") })); }, [s, f.dbMode]);
+  useEffect(() => { if (s && !f.dbMode) setF((x) => ({ ...x, dbMode: s.dbMode })); }, [s, f.dbMode]);
 
   // field errors from the server send you back to the step that has them
   useEffect(() => {
@@ -106,7 +106,6 @@ export function RegisterBusiness() {
 
   if (!s) return <Loading />;
   const fe = sub.fieldErrors;
-  const plan = s.plans.find((p) => String(p.id) === String(f.planId));
   const typeName = (code) => s.types.find((x) => x.code === code)?.name || code;
   const dbName = `faatix_${(f.slug || "slug").replace(/-/g, "_")}_db`;
   const canNext = [
@@ -115,7 +114,7 @@ export function RegisterBusiness() {
     true, true, true][step];
 
   const create = async () => {
-    const body = { ...f, planId: f.planId || null, maxBranches: f.maxBranches === "" ? null : Number(f.maxBranches), trialDays: f.trialDays === "" ? null : Number(f.trialDays) };
+    const body = { ...f, maxBranches: f.maxBranches === "" ? null : Number(f.maxBranches) };
     const r = await sub.run(() => apiRequest("/api/admin/businesses", { method: "POST", body }));
     if (r && logoFile) {   // the logo goes up right after the business exists (its sign-in page shows it)
       const fd = new FormData();
@@ -175,20 +174,10 @@ export function RegisterBusiness() {
           </div>
         )}
 
-        {STEPS[step] === "plan" && (
+        {STEPS[step] === "branches" && (
           <div className="form-grid form-grid--2">
-            <Field label={t("ui.tenancy.register.plan")} error={fe.planId}>
-              <select className="input" value={f.planId} onChange={set("planId")}>
-                <option value="">{t("ui.tenancy.register.noPlan")}</option>
-                {s.plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.monthly}/{t("ui.billing.cycles.monthly")}</option>)}
-              </select>
-            </Field>
-            {f.planId ? (
-              <Field label={t("ui.tenancy.register.cycle")}><div className="seg">{["monthly", "yearly"].map((c) => <button key={c} type="button" aria-pressed={f.cycle === c} onClick={() => setF({ ...f, cycle: c })}>{t(`ui.billing.cycles.${c}`)}</button>)}</div></Field>
-            ) : <span />}
-            <Field label={t("ui.tenancy.register.trialDays")} error={fe.trialDays}><input className="input" type="number" min="0" max="365" value={f.trialDays} onChange={set("trialDays")} /></Field>
             <Field label={t("ui.tenancy.register.branchName")}><input className="input" value={f.branchName} onChange={set("branchName")} placeholder={t("ui.tenancy.register.branchNamePh")} maxLength={100} /></Field>
-            <Field label={t("ui.tenancy.register.maxBranches")} error={fe.maxBranches} hint={plan?.maxBranches ? `${t("ui.tenancy.register.maxBranchesHelp")} (${plan.name}: ${plan.maxBranches})` : t("ui.tenancy.register.maxBranchesHelp")}>
+            <Field label={t("ui.tenancy.register.maxBranches")} error={fe.maxBranches} hint={t("ui.tenancy.register.maxBranchesHelp")}>
               <input className="input" type="number" min="1" max="500" value={f.maxBranches} onChange={set("maxBranches")} />
             </Field>
           </div>
@@ -215,7 +204,6 @@ export function RegisterBusiness() {
               <div><dt>{t("ui.tenancy.register.slug")}</dt><dd>{slugState?.url || absLink(`/b/${f.slug}`)}</dd></div>
               <div><dt>{t("ui.tenancy.register.phone")}</dt><dd>{f.phone}{f.email ? ` · ${f.email}` : ""}</dd></div>
               <div><dt>{t("ui.tenancy.register.ownerName")}</dt><dd>{f.ownerName} · <code>{f.username}</code></dd></div>
-              <div><dt>{t("ui.tenancy.register.plan")}</dt><dd>{plan ? `${plan.name} · ${t(`ui.billing.cycles.${f.cycle}`)}` : t("ui.tenancy.register.noPlan")} · {t("ui.tenancy.register.trialDays")}: {f.trialDays || 0}</dd></div>
               <div><dt>{t("ui.tenancy.register.branchName")}</dt><dd>{f.branchName || t("ui.tenancy.register.branchNamePh")}{f.maxBranches ? ` · ${t("ui.tenancy.branches.limit")} ${f.maxBranches}` : ""}</dd></div>
               <div><dt>{t("ui.tenancy.register.dbMode")}</dt><dd>{f.dbMode === "dedicated" ? <>{t("ui.tenancy.register.dedicated")} · <code>{dbName}</code></> : t("ui.tenancy.register.shared")}</dd></div>
             </dl>
@@ -567,7 +555,7 @@ export function BranchOverview({ can }) {
               <section key={b.id} className="panel-card host-card">
                 <header className="host-card__head">
                   <Link to={`/admin/businesses/${b.id}`}><strong>{b.name}</strong></Link>
-                  <span className={`branch-limit${full ? " is-full" : ""}`}>{active} / {b.limit ?? "∞"} <small>{b.limitFrom ? t(`ui.tenancy.branches.${b.limitFrom === "plan" ? "fromPlan" : "fromBusiness"}`) : t("ui.tenancy.branches.noLimit")}</small></span>
+                  <span className={`branch-limit${full ? " is-full" : ""}`}>{active} / {b.limit ?? "∞"} <small>{b.limitFrom ? t("ui.tenancy.branches.fromBusiness") : t("ui.tenancy.branches.noLimit")}</small></span>
                   {can("businesses") && <button type="button" className="link-btn" onClick={() => setEdit(b)}>{t("ui.tenancy.branches.setLimit")}</button>}
                 </header>
                 {b.unreachable ? <p className="slug-bad">{t("ui.tenancy.branches.unreachable")}</p> : (

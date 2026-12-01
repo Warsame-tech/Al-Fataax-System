@@ -10,7 +10,7 @@
  *   When the host names a business and the session belongs to another one, the session is refused (middleware/auth.js).
  *
  * A dedicated business's database holds the full business schema with only its own rows; its `businesses` row has the
- * same id as in the core database. Platform data (plans, subscriptions, trials, support, settings) stays in the core.
+ * same id as in the core database. Platform data (support, settings, registry) stays in the core.
  */
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";

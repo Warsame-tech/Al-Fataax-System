@@ -5,7 +5,7 @@ import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { apiRequest } from "../services/api.js";
 import { useApi, useSubmit, Field, FormError, Loading, EmptyState, StatusBadge, Modal, PasswordInput } from "../app/ui.jsx";
-import { date, fill, money } from "../app/format.js";
+import { date, fill } from "../app/format.js";
 import { AreaChart, BarChart, Donut, paletteColor } from "./Charts.jsx";
 
 /*
@@ -103,7 +103,6 @@ export function Reports() {
   const d = useApi(`/api/admin/reports?months=${months}`);
   if (!d.data) return <div className="page"><Loading /></div>;
   const r = d.data;
-  const m = (v) => money(v, r.currency, lang);
   const sum = (s) => s.reduce((a, x) => a + x.value, 0);
   return (
     <div className="page adash">
@@ -111,14 +110,11 @@ export function Reports() {
         <div className="seg">{[3, 6, 12, 24].map((n) => <button key={n} type="button" aria-pressed={months === n} onClick={() => setMonths(n)}>{fill(t("ui.platform.monthsN"), { n })}</button>)}</div></div>
       <div className="adash-kpis">
         <div className="adash-kpi" style={{ "--c": "var(--blue)" }}><span className="adash-kpi__label">{t("ui.platform.rep.signups")}</span><strong className="adash-kpi__value">{sum(r.signups)}</strong></div>
-        <div className="adash-kpi" style={{ "--c": "var(--orange)" }}><span className="adash-kpi__label">{t("ui.platform.rep.revenue")}</span><strong className="adash-kpi__value">{m(sum(r.revenue))}</strong></div>
-        <div className="adash-kpi" style={{ "--c": "#1f9d61" }}><span className="adash-kpi__label">{t("ui.platform.rep.conversion")}</span><strong className="adash-kpi__value">{r.trials.rate === null ? "—" : `${r.trials.rate}%`}</strong>
-          <small className="adash-kpi__sub">{fill(t("ui.platform.rep.convLine"), r.trials)}</small></div>
+        <div className="adash-kpi" style={{ "--c": "#1f9d61" }}><span className="adash-kpi__label">{t("ui.platform.rep.sales")}</span><strong className="adash-kpi__value">{sum(r.sales)}</strong></div>
         <div className="adash-kpi" style={{ "--c": "#7c3aed" }}><span className="adash-kpi__label">{t("ui.platform.rep.active30")}</span><strong className="adash-kpi__value">{r.activity.active}</strong>
           <small className="adash-kpi__sub">{fill(t("ui.platform.rep.inactiveN"), { n: r.activity.inactive })}</small></div>
       </div>
       <div className="adash-grid2">
-        <section className="adash-card"><h2>{t("ui.platform.rep.revenue")}</h2><AreaChart data={r.revenue} lang={lang} color="#ff8a4c" format={m} label={t("ui.platform.rep.revenue")} /></section>
         <section className="adash-card"><h2>{t("ui.platform.rep.signups")}</h2><BarChart data={r.signups} lang={lang} color="#2373f4" label={t("ui.platform.rep.signups")} /></section>
         <section className="adash-card"><h2>{t("ui.platform.rep.sales")}</h2><AreaChart data={r.sales} lang={lang} color="#1f9d61" label={t("ui.platform.rep.sales")} /></section>
         <section className="adash-card">
@@ -132,18 +128,10 @@ export function Reports() {
           </div>
           <p className="muted">{t("ui.platform.rep.activityHelp")}</p>
         </section>
-      </div>
-      <div className="adash-grid2">
         <section className="adash-card">
           <h2>{t("ui.platform.rep.byType")}</h2>
-          <table className="table table--compact"><thead><tr><th>{t("ui.admin.type")}</th><th className="num">{t("ui.admin.count")}</th><th className="num">{t("ui.admin.menu.active")}</th><th className="num">{t("ui.platform.rep.paying")}</th></tr></thead>
-            <tbody>{r.types.map((x) => <tr key={x.type}><td><Link to={`/admin/businesses?type=${x.type}`}>{typeName(x.type)}</Link></td><td className="num">{x.count}</td><td className="num">{x.active}</td><td className="num">{x.paying}</td></tr>)}</tbody></table>
-        </section>
-        <section className="adash-card">
-          <h2>{t("ui.platform.rep.plans")}</h2>
-          <ul className="bar-list">
-            {r.plans.map((p, i) => { const max = Math.max(1, ...r.plans.map((x) => x.count)); return <li key={p.name}><span>{p.name}</span><span className="bar-list__bar"><span style={{ width: `${(p.count / max) * 100}%`, background: paletteColor(i) }} /></span><b>{p.count}</b></li>; })}
-          </ul>
+          <table className="table table--compact"><thead><tr><th>{t("ui.admin.type")}</th><th className="num">{t("ui.admin.count")}</th><th className="num">{t("ui.admin.menu.active")}</th></tr></thead>
+            <tbody>{r.types.map((x) => <tr key={x.type}><td><Link to={`/admin/businesses?type=${x.type}`}>{typeName(x.type)}</Link></td><td className="num">{x.count}</td><td className="num">{x.active}</td></tr>)}</tbody></table>
         </section>
       </div>
     </div>
@@ -320,21 +308,11 @@ export function SettingsPage({ can }) {
   const set = (k) => (e) => { setSaved(false); setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }); };
   const setC = (k) => (e) => { setSaved(false); setF({ ...f, contact: { ...f.contact, [k]: e.target.value } }); };
   const toggleType = (x) => { setSaved(false); setF({ ...f, disabledTypes: f.disabledTypes.includes(x) ? f.disabledTypes.filter((y) => y !== x) : [...f.disabledTypes, x] }); };
-  const save = async (e) => { e.preventDefault(); if (await sub.run(() => apiRequest("/api/admin/settings", { method: "PUT", body: { ...f, trialDays: Number(f.trialDays), graceDays: Number(f.graceDays) } }))) { setSaved(true); d.reload(); } };
+  const save = async (e) => { e.preventDefault(); if (await sub.run(() => apiRequest("/api/admin/settings", { method: "PUT", body: f }))) { setSaved(true); d.reload(); } };
   return (
     <div className="page">
       <h1 className="admin-title">{t("ui.admin.menu.settings")}</h1>
       <form onSubmit={save} className="settings-sections">
-        <section className="adash-card form-grid form-grid--2">
-          <h2 className="ff--full"><Icon name="clock" /> {t("ui.platform.set.trialBilling")}</h2>
-          <Field label={t("ui.platform.set.trialDays")} error={sub.fieldErrors.trialDays} hint={t("ui.platform.set.trialDaysHint")}><input className="input" type="number" min="0" max="365" value={f.trialDays} onChange={set("trialDays")} /></Field>
-          <Field label={t("ui.platform.set.graceDays")} error={sub.fieldErrors.graceDays} hint={t("ui.platform.set.graceDaysHint")}><input className="input" type="number" min="0" max="90" value={f.graceDays} onChange={set("graceDays")} /></Field>
-          <Field label={t("ui.platform.set.currency")}><select className="input" value={f.billingCurrency} onChange={set("billingCurrency")}>{["USD", "SOS", "EUR", "KES", "ETB", "AED"].map((x) => <option key={x}>{x}</option>)}</select></Field>
-          <div className="ff ff--full">
-            <label className="check-row"><input type="checkbox" checked={f.autoSuspend} onChange={set("autoSuspend")} /> {t("ui.platform.set.autoSuspend")}</label>
-            <label className="check-row"><input type="checkbox" checked={f.suspendAfterTrial} onChange={set("suspendAfterTrial")} /> {t("ui.platform.set.suspendAfterTrial")}</label>
-          </div>
-        </section>
         <section className="adash-card form-grid form-grid--2">
           <h2 className="ff--full"><Icon name="phone" /> {t("ui.platform.set.contact")}</h2>
           <p className="muted ff--full">{t("ui.platform.set.contactHelp")}</p>

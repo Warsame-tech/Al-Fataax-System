@@ -1,7 +1,7 @@
 /*
  * Super admin — architecture update (mounted on /api/admin by routes/admin.js, after sign-in and "view"):
  *
- *   GET    /setup                               what the registration form needs (types, plans, domain, database mode)
+ *   GET    /setup                               what the registration form needs (types, domain, database mode)
  *   GET    /slug-check?slug=                    is this subdomain free?
  *   POST   /businesses                          register a business → provisioning job (perm provision)
  *   GET    /businesses/:id/provisioning         the job's steps and the database registry entry
@@ -56,11 +56,9 @@ export function tenancyRoutes(router) {
   /* ===================== registration ===================== */
   router.get("/setup", ah(async (req, res) => {
     const [types] = await db.query("SELECT code, name, is_active FROM business_types ORDER BY sort_order, name");
-    const [plans] = await db.query("SELECT id, name, price_monthly, price_yearly, max_users, max_branches, max_products FROM plans WHERE is_active = 1 ORDER BY sort_order, id");
     const s = await platformSettings();
     res.json({ types: types.map((t) => ({ code: t.code, name: t.name, active: Boolean(t.is_active) && !s.disabledTypes.includes(t.code) })),
-      plans: plans.map((p) => ({ id: p.id, name: p.name, monthly: num(p.price_monthly), yearly: num(p.price_yearly), maxUsers: p.max_users, maxBranches: p.max_branches, maxProducts: p.max_products })),
-      trialDays: s.trialDays, baseDomain: env.baseDomain || null, dbMode: env.tenantDbMode, dbUsers: env.tenantDbUsers, keySet: Boolean(env.tenantDbKey), production: env.isProd });
+      baseDomain: env.baseDomain || null, dbMode: env.tenantDbMode, dbUsers: env.tenantDbUsers, keySet: Boolean(env.tenantDbKey), production: env.isProd });
   }));
 
   router.get("/slug-check", ah(async (req, res) => {
@@ -73,12 +71,10 @@ export function tenancyRoutes(router) {
 
   router.post("/businesses", requireAdminPerm("provision"), ah(async (req, res) => {
     const b = req.body || {};
-    const s = await platformSettings();
     const d = {
       name: text(b.name, 150), slug: String(b.slug || "").toLowerCase().trim(), type: text(b.type, 40), phone: text(b.phone, 30), email: optText(b.email, 190)?.toLowerCase() || null,
       address: optText(b.address, 255), ownerName: text(b.ownerName, 150), username: text(b.username, 30).toLowerCase(), ownerEmail: optText(b.ownerEmail, 190)?.toLowerCase() || null,
       ownerPhone: optText(b.ownerPhone, 30), password: typeof b.password === "string" ? b.password : "", branchName: text(b.branchName, 100) || "Main branch",
-      planId: id(b.planId), cycle: b.cycle === "yearly" ? "yearly" : "monthly", trialDays: b.trialDays === "" || b.trialDays === undefined || b.trialDays === null ? Number(s.trialDays) : Number(b.trialDays),
       maxBranches: b.maxBranches === "" || b.maxBranches === undefined || b.maxBranches === null ? null : Number(b.maxBranches),
       dbMode: b.dbMode === "shared" || b.dbMode === "dedicated" ? b.dbMode : env.tenantDbMode
     };
@@ -96,9 +92,7 @@ export function tenancyRoutes(router) {
     // the owner's password is typed by the super admin (never generated)
     if (!d.password) e.password = "required";
     else if (d.password.length < 8 || d.password.length > 200 || !/[A-Za-z]/.test(d.password) || !/[0-9]/.test(d.password)) e.password = "weakPassword";
-    if (!Number.isInteger(d.trialDays) || d.trialDays < 0 || d.trialDays > 365) e.trialDays = "invalidAmount";
     if (d.maxBranches !== null && (!Number.isInteger(d.maxBranches) || d.maxBranches < 1 || d.maxBranches > 500)) e.maxBranches = "invalidAmount";
-    if (d.planId) { const [[p]] = await db.query("SELECT id FROM plans WHERE id = ? AND is_active = 1", [d.planId]); if (!p) e.planId = "required"; }
     if (!sp) { const [[t]] = await db.query("SELECT id FROM businesses WHERE slug = ?", [d.slug]); if (t) e.slug = "slugTaken"; }
     // shared businesses share the users table: usernames must be free there
     if (!e.username && d.dbMode === "shared") { const [[u]] = await db.query("SELECT id FROM users WHERE username = ?", [d.username]); if (u) e.username = "usernameTaken"; }
@@ -116,11 +110,6 @@ export function tenancyRoutes(router) {
         `INSERT INTO businesses (name, slug, owner_name, email, phone, business_type, address, status, max_branches, terms_accepted_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP())`, [d.name, d.slug, d.ownerName, d.email, d.phone, d.type, d.address, d.maxBranches]);
       businessId = biz.insertId;
-      await conn.query("INSERT INTO trial_records (business_id, start_date, end_date) VALUES (?, UTC_DATE(), DATE_ADD(UTC_DATE(), INTERVAL ? DAY))", [businessId, d.trialDays]);
-      if (d.planId) {
-        await conn.query(`INSERT INTO subscriptions (business_id, plan_id, cycle, status, current_period_start, current_period_end)
-          VALUES (?, ?, ?, 'active', UTC_DATE(), DATE_ADD(UTC_DATE(), INTERVAL ${d.cycle === "yearly" ? "1 YEAR" : "1 MONTH"}))`, [businessId, d.planId, d.cycle]);
-      }
       await conn.query("INSERT INTO database_registry (business_id, mode, db_name, status) VALUES (?, ?, ?, 'pending')",
         [businessId, d.dbMode, d.dbMode === "dedicated" ? dbNameFor(d.slug, businessId) : null]);
       const [j] = await conn.query("INSERT INTO provisioning_jobs (business_id, status, payload, admin_id) VALUES (?, 'pending', ?, ?)", [businessId, JSON.stringify({
@@ -132,7 +121,7 @@ export function tenancyRoutes(router) {
       if (err.code === "ER_DUP_ENTRY") throw badRequest({ slug: "slugTaken" });
       throw err;
     } finally { conn.release(); }
-    await adminAudit(db, { adminId: req.admin.id, businessId, action: "admin.business_registered", meta: { name: d.name, slug: d.slug, mode: d.dbMode, plan: d.planId }, ip: req.ip });
+    await adminAudit(db, { adminId: req.admin.id, businessId, action: "admin.business_registered", meta: { name: d.name, slug: d.slug, mode: d.dbMode }, ip: req.ip });
     forgetSlugs();
     runJob(jobId);   // in the background; the page follows GET /businesses/:id/provisioning
     res.status(201).json({ businessId, jobId, owner: { username: d.username }, url: urlOf(d.slug), link: linkOf(d.slug) });
@@ -397,8 +386,7 @@ export function tenancyRoutes(router) {
   /* ===================== branch overview ===================== */
   router.get("/branches-overview", ah(async (req, res) => {
     const [biz] = await db.query(
-      `SELECT b.id, b.name, b.slug, b.status, b.max_branches, p.name plan, p.max_branches plan_max FROM businesses b
-         LEFT JOIN subscriptions s ON s.business_id = b.id LEFT JOIN plans p ON p.id = s.plan_id
+      `SELECT b.id, b.name, b.slug, b.status, b.max_branches FROM businesses b
         WHERE b.status IN ('active','suspended','expired') ORDER BY b.name LIMIT 300`);
     const out = [];
     for (const b of biz) {
@@ -413,8 +401,8 @@ export function tenancyRoutes(router) {
           return rows;
         });
       } catch (err) { branches = null; }
-      const limit = b.max_branches ?? b.plan_max ?? null;
-      out.push({ id: b.id, name: b.name, slug: b.slug, status: b.status, plan: b.plan, limit, limitFrom: b.max_branches !== null ? "business" : b.plan_max !== null ? "plan" : null,
+      const limit = b.max_branches ?? null;
+      out.push({ id: b.id, name: b.name, slug: b.slug, status: b.status, limit, limitFrom: limit !== null ? "business" : null,
         branches: branches && branches.map((x) => ({ id: x.id, name: x.name, code: x.code, main: Boolean(x.is_main), active: Boolean(x.is_active), address: x.address, phone: x.phone,
           manager: x.manager, users: num(x.users), sales30: num(x.sales30) })), unreachable: branches === null });
     }

@@ -1,7 +1,7 @@
 /*
  * Business provisioning (Super admin → Businesses → Register a business).
  *
- *   1. registerBusiness()  central database, one transaction: business (status "pending", slug), trial or plan,
+ *   1. registerBusiness()  central database, one transaction: business (status "pending", slug),
  *                          database_registry row, provisioning job (the owner's password is stored only as a bcrypt hash).
  *   2. runJob()            the steps, each safe to run again (retry after a failure):
  *        database  CREATE DATABASE faatix_<slug>_db                                   (dedicated only)
@@ -196,8 +196,8 @@ export async function runJob(jobId) {
  * gets its old status back and keeps working from the central database.
  * ===================================================================================================== */
 // platform tables: they stay in the central database and are never copied or removed
-const PLATFORM_TABLES = new Set(["plans", "subscriptions", "subscription_payments", "business_notes", "contact_messages", "support_tickets", "support_messages",
-  "announcements", "blocked_ips", "platform_settings", "trial_records", "business_domains", "database_registry", "provisioning_jobs", "business_modules", "backups",
+const PLATFORM_TABLES = new Set(["business_notes", "contact_messages", "support_tickets", "support_messages",
+  "announcements", "blocked_ips", "platform_settings", "business_domains", "database_registry", "provisioning_jobs", "business_modules", "backups",
   "business_types", "platform_admins", "platform_roles", "platform_permissions", "app_migrations", "schema_versions", "businesses"]);
 // rows without a business_id: copied with their parent row
 const CHILD_TABLES = { device_events: ["device_id", "devices"], gold_buy_events: ["gold_buy_id", "gold_buys"], payroll_lines: ["run_id", "payroll_runs"],

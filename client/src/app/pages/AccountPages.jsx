@@ -4,7 +4,7 @@ import { useLanguage } from "../../i18n/LanguageContext.jsx";
 import { useAuth } from "../../auth/AuthContext.jsx";
 import { apiRequest, fileUrl } from "../../services/api.js";
 import { PageHeader, Tabs, useApi, usePerm, useSubmit, Modal, Field, FormError, EmptyState, Loading, StatusBadge } from "../ui.jsx";
-import { fill, date, daysLeft } from "../format.js";
+import { fill, date } from "../format.js";
 
 /* Business categories (same list as sign-up); a business registered under an older type keeps it in the list */
 const TYPES = ["supermarket", "cosmetics", "fashion", "pharmacy", "electronics", "jewelry", "fabric", "restaurant", "cafe", "fast_food", "bakery", "juice_bar", "food_truck", "takeaway", "food_other"];
@@ -582,55 +582,6 @@ export function Profile() {
           <div className="form-actions"><button type="submit" className="btn btn--primary" disabled={subB.busy}>{t("ui.profile.change")}</button></div>
         </form>
       </div>
-    </div>
-  );
-}
-
-/* ===================== Subscription ===================== */
-export function Subscription() {
-  const { t, lang } = useLanguage();
-  const { trial, subscription: plan } = useAuth();
-  const left = daysLeft(trial?.end_date);
-  const paidLeft = daysLeft(plan?.periodEnd);
-  const lim = (v) => (v === null || v === undefined ? t("ui.billing.unlimited") : v);
-  return (
-    <div className="page">
-      <PageHeader icon="credit-card" title={t("ui.subscription.title")} />
-      {/* the plan Faatix gave the business (Super admin → Subscriptions) */}
-      {plan && (
-        <section className="panel-card sub-card sub-card--plan">
-          <span className="sub-card__icon"><Icon name="credit-card" /></span>
-          <div>
-            <h2>{plan.plan} <small className="muted">· {t(`ui.billing.cycles.${plan.cycle}`)}</small></h2>
-            <dl className="sub-card__facts">
-              <div><dt>{t("ui.subscription.status")}</dt><dd><span className={`badge-status badge-status--${plan.status === "active" ? "paid" : "overdue"}`}>{t(`ui.billing.statuses.${plan.status}`)}</span></dd></div>
-              <div><dt>{t("ui.billing.paidUntil")}</dt><dd>{date(plan.periodEnd, lang)}</dd></div>
-              {paidLeft !== null && paidLeft >= 0 && <div><dt /><dd><strong>{fill(t("ui.subscription.daysLeft"), { days: paidLeft })}</strong></dd></div>}
-              <div><dt>{t("ui.billing.limits.users")}</dt><dd>{lim(plan.maxUsers)}</dd></div>
-              <div><dt>{t("ui.billing.limits.branches")}</dt><dd>{lim(plan.maxBranches)}</dd></div>
-              <div><dt>{t("ui.billing.limits.products")}</dt><dd>{lim(plan.maxProducts)}</dd></div>
-            </dl>
-            {plan.features?.length > 0 && <ul className="plan-card__features">{plan.features.map((f) => <li key={f}><Icon name="check" /> {f}</li>)}</ul>}
-            <p className="muted">{t("ui.subscription.planNote")}</p>
-          </div>
-        </section>
-      )}
-      {!plan && <section className="panel-card sub-card">
-        <span className="sub-card__icon"><Icon name="clock" /></span>
-        <div>
-          <h2>{t("ui.subscription.trial")}</h2>
-          {trial ? (
-            <dl className="sub-card__facts">
-              <div><dt>{t("ui.subscription.status")}</dt><dd><StatusBadge status={left !== null && left < 0 ? "expired" : trial.status} /></dd></div>
-              <div><dt>{t("ui.subscription.started")}</dt><dd>{date(trial.start_date, lang)}</dd></div>
-              <div><dt>{t("ui.subscription.ends")}</dt><dd>{date(trial.end_date, lang)}</dd></div>
-              {left !== null && left >= 0 && <div><dt /><dd><strong>{fill(t("ui.subscription.daysLeft"), { days: left })}</strong></dd></div>}
-            </dl>
-          ) : <p>—</p>}
-          <p className="sub-card__plan">{t("ui.subscription.plan")}</p>
-          <p className="muted">{t("ui.subscription.note")}</p>
-        </div>
-      </section>}
     </div>
   );
 }

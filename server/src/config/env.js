@@ -41,7 +41,6 @@ export const env = {
   websiteOrigins: (process.env.WEBSITE_ORIGIN || (process.env.NODE_ENV === "production" ? "" : "http://localhost:5174")).split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean),
   jwtSecret: process.env.JWT_SECRET || "dev-only-secret-change-me",
   sessionDays: Number(process.env.SESSION_DAYS) || 7,
-  trialDays: Number(process.env.TRIAL_DAYS) || 15,
   db: dbConfig(),
   /* ---- multi-tenancy (lib/tenancy.js, lib/provisioning.js) ---- */
   // businesses open at <slug>.<BASE_DOMAIN>, e.g. prodima.faatix.com (empty: only /b/<slug> links and custom domains)

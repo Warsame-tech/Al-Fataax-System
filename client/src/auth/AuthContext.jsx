@@ -6,7 +6,7 @@ const AuthContext = createContext(null);
 
 /** Holds the signed-in user + business (from GET /api/auth/me). */
 export function AuthProvider({ children }) {
-  const [state, setState] = useState({ status: "loading", user: null, business: null, trial: null });
+  const [state, setState] = useState({ status: "loading", user: null, business: null });
 
   const refresh = useCallback(async () => {
     try {
@@ -14,7 +14,7 @@ export function AuthProvider({ children }) {
       setState({ status: "signedIn", ...me });
       return true;
     } catch {
-      setState({ status: "signedOut", user: null, business: null, trial: null });
+      setState({ status: "signedOut", user: null, business: null });
       return false;
     }
   }, []);
@@ -24,7 +24,7 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(async () => {
     await apiSignOut();
     try { localStorage.removeItem("faatix.branch"); } catch { /* storage blocked */ }
-    setState({ status: "signedOut", user: null, business: null, trial: null });
+    setState({ status: "signedOut", user: null, business: null });
   }, []);
 
   return <AuthContext.Provider value={{ ...state, refresh, signOut }}>{children}</AuthContext.Provider>;

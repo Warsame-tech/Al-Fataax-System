@@ -1,6 +1,6 @@
 /*
  * Platform (super admin) services: admin roles, platform settings, two-step sign-in (TOTP), blocked IPs,
- * plan limits, and the billing check that runs every hour.
+ * and the branch limit.
  */
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
@@ -10,23 +10,23 @@ import { conflict } from "./http.js";
 
 /* ---------- platform roles (stored codes kept for existing accounts) ----------
  * owner     Super Admin       — everything, including other super admins, the data export and databases
- * admin     Platform Manager  — businesses (register, edit, suspend), billing, support, reports, settings, domains
+ * admin     Platform Manager  — businesses (register, edit, suspend), support, reports, settings, domains
  * technical Technical Admin   — provisioning, hosting & domains, databases, migrations, backups, security
- * billing   Finance Admin     — plans, subscriptions and payments, reports
+ * billing   Finance Admin     — reports
  * support   Support Agent     — look around, answer support / messages, announcements, notes
  * The roles and their permissions are also written to platform_roles / platform_permissions (config/migrate.js). */
 export const ADMIN_ROLES = {
-  owner: ["view", "businesses", "provision", "billing", "support", "announcements", "reports", "security", "settings", "admins", "export", "hosting", "databases", "backups"],
-  admin: ["view", "businesses", "provision", "billing", "support", "announcements", "reports", "security", "settings", "hosting"],
+  owner: ["view", "businesses", "provision", "support", "announcements", "reports", "security", "settings", "admins", "export", "hosting", "databases", "backups"],
+  admin: ["view", "businesses", "provision", "support", "announcements", "reports", "security", "settings", "hosting"],
   technical: ["view", "provision", "hosting", "databases", "backups", "security", "reports"],
-  billing: ["view", "billing", "reports"],
+  billing: ["view", "reports"],
   support: ["view", "support", "announcements", "notes"]
 };
 export const ADMIN_ROLE_INFO = {
   owner: { name: "Super Admin", description: "Everything, including super admins, data export and databases" },
-  admin: { name: "Platform Manager", description: "Businesses, billing, support, reports, settings and domains" },
+  admin: { name: "Platform Manager", description: "Businesses, support, reports, settings and domains" },
   technical: { name: "Technical Admin", description: "Provisioning, hosting & domains, databases, migrations, backups and security" },
-  billing: { name: "Finance Admin", description: "Plans, subscriptions, payments and reports" },
+  billing: { name: "Finance Admin", description: "Platform reports" },
   support: { name: "Support Agent", description: "Support tickets, website messages, announcements and notes" }
 };
 export const adminCan = (admin, perm) => Boolean(ADMIN_ROLES[admin?.role]?.includes(perm) || (perm === "notes" && ADMIN_ROLES[admin?.role]?.includes("businesses")));
@@ -40,11 +40,6 @@ export async function adminAudit(db, { adminId = null, businessId = null, action
 
 /* ---------- platform settings (key / value) ---------- */
 export const SETTING_DEFAULTS = {
-  trialDays: null,                // null: the server's TRIAL_DAYS (env.trialDays)
-  graceDays: 7,                   // days after a subscription ends before it can be suspended
-  autoSuspend: false,             // suspend a business when its subscription is unpaid past the grace days
-  suspendAfterTrial: false,       // suspend a business whose trial ended without a plan
-  billingCurrency: "USD",
   contact: { phones: [], emails: [], whatsapp: "", address: "" },   // empty: the website's own (client config/site.js)
   disabledTypes: [],              // business types new sign-ups can't choose
   dailyBackups: false,            // back up the central database and every own business database once a day
@@ -56,7 +51,6 @@ export async function platformSettings(db = corePool) {
   const [rows] = await db.query("SELECT name, value FROM platform_settings");
   const value = { ...SETTING_DEFAULTS };
   for (const r of rows) { try { value[r.name] = JSON.parse(r.value); } catch { /* default kept */ } }
-  if (value.trialDays === null || value.trialDays === undefined) value.trialDays = env.trialDays;
   cache = { at: Date.now(), value };
   return value;
 }
@@ -119,63 +113,14 @@ export function blockIpMiddleware() {
   };
 }
 
-/* ---------- plan limits (users, branches, products) ---------- */
-const LIMIT_SQL = {
-  users: "SELECT COUNT(*) n FROM users WHERE business_id = ? AND status = 'active'",
-  branches: "SELECT COUNT(*) n FROM branches WHERE business_id = ? AND is_active = 1",
-  products: "SELECT COUNT(*) n FROM products WHERE business_id = ? AND is_active = 1"
-};
-/** The business's plan (null: no plan yet, e.g. on trial — no limits). */
-export async function planOf(db, businessId) {   // plans live in the central database
-  const [[p]] = await corePool.query(
-    `SELECT s.id subscription_id, s.status, s.cycle, s.current_period_end, p.* FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.business_id = ?`, [businessId]);
-  return p || null;
-}
-/** Throws planLimit when adding `adding` more would go over the plan's limit for kind (users | branches | products). */
-export async function checkPlanLimit(db, businessId, kind, adding = 1) {
-  const plan = await planOf(db, businessId);
-  let limit = plan ? plan[`max_${kind}`] : null;
-  if (kind === "branches") {   // a branch limit set on the business itself (Super admin → Branch overview) wins
-    const [[b]] = await corePool.query("SELECT max_branches FROM businesses WHERE id = ?", [businessId]);
-    if (b?.max_branches !== null && b?.max_branches !== undefined) limit = b.max_branches;
-  }
-  if (limit === null || limit === undefined) return;
-  const [[c]] = await db.query(LIMIT_SQL[kind], [businessId]);
-  if (Number(c.n) + adding > Number(limit)) throw conflict("planLimit", { kind, limit: Number(limit), plan: plan?.name || "—" });
-}
-
-/* ---------- billing check (every hour, and when the server starts) ----------
- * trials past their end → expired (and, with suspendAfterTrial, the business is suspended when it has no plan);
- * subscriptions past their end → past_due; past the grace days, with autoSuspend → the business is suspended
- * (subscription status "suspended", so a payment brings it back). Every change is in the platform activity log. */
-export async function runBillingCheck() {
-  const s = await platformSettings();
-  await corePool.query("UPDATE trial_records SET status = 'expired' WHERE status = 'active' AND end_date < UTC_DATE()");
-  await corePool.query("UPDATE subscriptions SET status = 'past_due' WHERE status = 'active' AND current_period_end < UTC_DATE()");
-  if (s.autoSuspend) {
-    const [due] = await corePool.query(
-      `SELECT s.id, s.business_id FROM subscriptions s JOIN businesses b ON b.id = s.business_id
-        WHERE s.status = 'past_due' AND b.status = 'active' AND s.current_period_end < DATE_SUB(UTC_DATE(), INTERVAL ? DAY)`, [Number(s.graceDays) || 0]);
-    for (const d of due) {
-      await corePool.query("UPDATE businesses SET status = 'suspended' WHERE id = ?", [d.business_id]);
-      await corePool.query("UPDATE subscriptions SET status = 'suspended' WHERE id = ?", [d.id]);
-      await adminAudit(corePool, { businessId: d.business_id, action: "billing.suspended", meta: { reason: "unpaid", graceDays: s.graceDays } });
-    }
-  }
-  if (s.suspendAfterTrial) {
-    const [ended] = await corePool.query(
-      `SELECT b.id FROM businesses b JOIN trial_records t ON t.business_id = b.id AND t.id = (SELECT MAX(id) FROM trial_records WHERE business_id = b.id)
-        WHERE b.status = 'active' AND t.end_date < UTC_DATE() AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.business_id = b.id)`);
-    for (const b of ended) {
-      await corePool.query("UPDATE businesses SET status = 'suspended' WHERE id = ?", [b.id]);
-      await adminAudit(corePool, { businessId: b.id, action: "billing.suspended", meta: { reason: "trialEnded" } });
-    }
-  }
-}
-export function startBillingJob() {
-  const run = () => runBillingCheck().catch((err) => console.error("Billing check failed:", err.message));
-  setTimeout(run, 15000).unref();
-  setInterval(run, 60 * 60 * 1000).unref();
+/* ---------- branch limit ----------
+ * Super admin can limit how many branches a business may have (businesses.max_branches, Branch overview / business page).
+ * Throws branchLimit when adding one more would go over it. */
+export async function checkBranchLimit(db, businessId, adding = 1) {
+  const [[b]] = await corePool.query("SELECT max_branches FROM businesses WHERE id = ?", [businessId]);
+  if (b?.max_branches === null || b?.max_branches === undefined) return;
+  const [[c]] = await db.query("SELECT COUNT(*) n FROM branches WHERE business_id = ? AND is_active = 1", [businessId]);
+  if (Number(c.n) + adding > Number(b.max_branches)) throw conflict("branchLimit", { kind: "branches", limit: Number(b.max_branches) });
 }
 
 /* ---------- a short-lived step between password and code (two-step sign-in) ---------- */

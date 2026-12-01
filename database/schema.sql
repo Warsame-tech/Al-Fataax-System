@@ -149,17 +149,6 @@ CREATE TABLE IF NOT EXISTS business_settings (
   CONSTRAINT fk_settings_business FOREIGN KEY (business_id) REFERENCES businesses(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS trial_records (
-  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  business_id INT UNSIGNED NOT NULL,
-  start_date  DATE NOT NULL,
-  end_date    DATE NOT NULL,
-  status      ENUM('active','expired','converted','cancelled') NOT NULL DEFAULT 'active',
-  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_trial_business (business_id),
-  CONSTRAINT fk_trial_business FOREIGN KEY (business_id) REFERENCES businesses(id)
-) ENGINE=InnoDB;
-
 -- -----------------------------------------------------------------------------
 -- Catalogue and stock
 -- -----------------------------------------------------------------------------

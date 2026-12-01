@@ -3,6 +3,9 @@
  * Runs at server start; each step checks information_schema first, so it is safe
  * on MySQL and MariaDB and does nothing when the table / column already exists.
  */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import mysql from "mysql2/promise";
 import { pool } from "./db.js";
 import { env } from "./env.js";
@@ -932,24 +935,10 @@ COLUMNS.push(
   { table: "business_settings", column: "shortcuts", ddl: "ALTER TABLE business_settings ADD COLUMN shortcuts TEXT NULL" }
 );
 
-// platform administration: plans, subscriptions and their payments, notes on businesses, website messages, support tickets,
+// platform administration: notes on businesses, website messages, support tickets,
 // announcements, blocked IPs, platform settings (lib/platform.js, routes/admin.js, routes/platform.js)
 const T = (table, cols) => ({ table, ddl: `CREATE TABLE IF NOT EXISTS ${table} (${cols}) ENGINE=InnoDB` });
 TABLES.push(
-  T("plans", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(80) NOT NULL, code VARCHAR(40) NOT NULL, description VARCHAR(255) NULL,
-    price_monthly DECIMAL(14,4) NOT NULL DEFAULT 0, price_yearly DECIMAL(14,4) NOT NULL DEFAULT 0,
-    max_users INT UNSIGNED NULL, max_branches INT UNSIGNED NULL, max_products INT UNSIGNED NULL, features TEXT NULL,
-    is_active TINYINT(1) NOT NULL DEFAULT 1, sort_order INT NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_plan_code (code)`),
-  T("subscriptions", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id INT UNSIGNED NOT NULL, plan_id INT UNSIGNED NOT NULL,
-    cycle VARCHAR(10) NOT NULL DEFAULT 'monthly', status VARCHAR(12) NOT NULL DEFAULT 'active', current_period_start DATE NOT NULL, current_period_end DATE NOT NULL,
-    cancel_reason VARCHAR(255) NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_sub_business (business_id), INDEX idx_sub_status (status, current_period_end),
-    CONSTRAINT fk_sub_business FOREIGN KEY (business_id) REFERENCES businesses(id), CONSTRAINT fk_sub_plan FOREIGN KEY (plan_id) REFERENCES plans(id)`),
-  T("subscription_payments", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id INT UNSIGNED NOT NULL, plan_id INT UNSIGNED NULL, amount DECIMAL(14,4) NOT NULL,
-    method VARCHAR(30) NOT NULL, reference VARCHAR(80) NULL, period_start DATE NULL, period_end DATE NULL, notes VARCHAR(255) NULL,
-    paid_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, admin_id INT UNSIGNED NULL, INDEX idx_subpay_business (business_id, paid_at), INDEX idx_subpay_date (paid_at),
-    CONSTRAINT fk_subpay_business FOREIGN KEY (business_id) REFERENCES businesses(id)`),
   T("business_notes", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id INT UNSIGNED NOT NULL, admin_id INT UNSIGNED NULL, note TEXT NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_bnotes (business_id, created_at), CONSTRAINT fk_bnotes_business FOREIGN KEY (business_id) REFERENCES businesses(id)`),
   T("contact_messages", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, email VARCHAR(190) NULL, phone VARCHAR(40) NULL, message TEXT NOT NULL,
@@ -980,7 +969,7 @@ COLUMNS.push(
 /*
  * Architecture update: central platform registry (faatix_core = the main database), one database per business,
  * provisioning, domains, branch access. The spec's table names that already existed under another name are
- * offered as read-only views (platform_users, subscription_plans, platform_payments, platform_audit_logs, system_settings).
+ * offered as read-only views (platform_users, platform_audit_logs, system_settings).
  */
 TABLES.push(
   T("schema_versions", `version INT UNSIGNED NOT NULL PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`),
@@ -1044,11 +1033,9 @@ TABLES.push(
 );
 
 /* the schema version every database is brought to (database_registry.schema_version, schema_versions) */
-export const SCHEMA_VERSION = 20261124;
+export const SCHEMA_VERSION = 20261130;
 const VIEWS = {
   platform_users: "SELECT id, username, email, role, status, totp_enabled AS two_factor, last_login_at, created_at FROM platform_admins",
-  subscription_plans: "SELECT * FROM plans",
-  platform_payments: "SELECT * FROM subscription_payments",
   platform_audit_logs: "SELECT * FROM audit_logs WHERE platform_admin_id IS NOT NULL",
   system_settings: "SELECT name, value, updated_at FROM platform_settings"
 };
@@ -1162,6 +1149,7 @@ export async function migrate(opts = {}) {
     await pool.query("ALTER TABLE businesses MODIFY status ENUM('pending','provisioning','active','suspended','expired','deactivated','archived') NOT NULL DEFAULT 'active'");
     console.log("Database upgraded: business statuses pending, provisioning, expired, archived");
   }
+  await dropRetired();
   await linkAllBusinesses();
   if (core) await coreData();
   // One-time data steps (each runs once, recorded in app_migrations). Platform steps run only in the central database.
@@ -1173,6 +1161,39 @@ export async function migrate(opts = {}) {
     console.log(`Database upgraded: ${step.name}`);
   }
   await pool.query("INSERT IGNORE INTO schema_versions (version) VALUES (?)", [SCHEMA_VERSION]);
+}
+
+/*
+ * Plans, subscriptions, subscription payments and trials were removed from Faatix (November 2026).
+ * Any of those tables still in this database is saved first — every row, as JSON lines { table, row },
+ * to BACKUP_DIR/removed-billing-<database>-<time>.jsonl — and only then dropped. Nothing is dropped if saving fails.
+ */
+const RETIRED_VIEWS = ["subscription_plans", "platform_payments"];
+const RETIRED_TABLES = ["subscription_payments", "subscriptions", "trial_records", "plans"];   // children first
+async function dropRetired() {
+  for (const v of RETIRED_VIEWS) {
+    const [[t]] = await pool.query("SELECT TABLE_TYPE t FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [v]);
+    if (t?.t === "VIEW") await pool.query("DROP VIEW `" + v + "`");
+  }
+  const [found] = await pool.query(
+    "SELECT TABLE_NAME t FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME IN (?)", [RETIRED_TABLES]);
+  const present = RETIRED_TABLES.filter((t) => found.some((f) => f.t === t));
+  if (!present.length) return;
+  const [[{ d }]] = await pool.query("SELECT DATABASE() d");
+  const lines = [];
+  for (const t of present) {
+    const [rows] = await pool.query(`SELECT * FROM \`${t}\``);
+    for (const row of rows) lines.push(JSON.stringify({ table: t, row }));
+  }
+  if (lines.length) {
+    const dir = path.resolve(env.backupDir || path.join(path.dirname(fileURLToPath(import.meta.url)), "../../backups"));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `removed-billing-${String(d).replace(/[^a-zA-Z0-9_-]/g, "_")}-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "")}.jsonl`);
+    fs.writeFileSync(file, lines.join("\n") + "\n");
+    console.log(`Database upgraded: ${lines.length} rows of ${present.join(", ")} saved to ${file}`);
+  }
+  for (const t of present) await pool.query(`DROP TABLE \`${t}\``);
+  console.log(`Database upgraded: removed ${present.join(", ")}`);
 }
 
 /* Central database only: compatibility views, business types, platform roles, registry rows and slugs of existing businesses. */

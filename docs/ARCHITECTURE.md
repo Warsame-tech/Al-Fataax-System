@@ -14,8 +14,7 @@
                     ┌────────────────────────────── central database (DB_NAME, "faatix_core") ──────────────────────────────┐
                     │ platform: businesses (registry: slug, status), business_types, business_domains, database_registry,       │
                     │           platform_admins (+ view platform_users), platform_roles, platform_permissions,                    │
-                    │           plans (+ view subscription_plans), subscriptions, subscription_payments (+ view platform_payments),│
-                    │           trial_records, provisioning_jobs, backups, business_modules, support_*, announcements,             │
+                    │           provisioning_jobs, backups, business_modules, support_*, announcements,                            │
                     │           contact_messages, blocked_ips, platform_settings (+ view system_settings), audit_logs              │
                     │ data of "shared" businesses (everything registered before the update, with business_id on every row)      │
                     └──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -39,14 +38,14 @@
 3. the `X-Tenant` header (the slug), sent by the app after opening the branded link `/b/<slug>`.
 
 A session used on another business's address is refused (401). Business status (active / suspended / …) and
-"sign everyone out" are always read from the central registry. Platform data (plans, trials, support) is always read
+"sign everyone out" are always read from the central registry. Platform data (registry, support, settings) is always read
 from the core (`corePool`).
 
 ## Registering a business (Super admin → Businesses → Register a business)
 
-1. Form: business (name, subdomain, type, phone…), owner (username; password optional — then generated and shown once),
-   plan & branches (plan, trial days, first branch, branch limit), data (own database or shared), review.
-2. `POST /api/admin/businesses`: one transaction in the core — business `pending`, trial / plan, registry row,
+1. Form: business (name, subdomain, type, phone…, logo), owner (username and the password the super admin types),
+   branches (first branch, branch limit), data (own database or shared), review.
+2. `POST /api/admin/businesses`: one transaction in the core — business `pending`, registry row,
    provisioning job (the owner's password only as a bcrypt hash, removed when the job succeeds).
 3. The job (`lib/provisioning.js`): **database → user → schema → data → activate**. Each step can run again.
    A failure keeps the business inactive (`provisioning`), records the error, and Super admin can **Try again**.
@@ -58,8 +57,8 @@ from the core (`corePool`).
 
 ## Branches
 
-All branches of a business share its database. Plan limit `plans.max_branches`, overridden per business by
-`businesses.max_branches` (Super admin → Branch overview / business page) — checked by the API when a branch is added.
+All branches of a business share its database. Branch limit per business: `businesses.max_branches`
+(Super admin → Branch overview / business page; empty = no limit) — checked by the API when a branch is added (`branchLimit`).
 Staff: own branch (`business_user_roles.branch_id`) plus extra branches (`user_branch_access`); with extra branches they
 switch only between those (enforced in `middleware/auth.js`). Owners always see all branches. Branches have a code and a manager.
 
@@ -68,9 +67,9 @@ switch only between those (enforced in `middleware/auth.js`). Owners always see 
 | Code | Name | Can |
 | --- | --- | --- |
 | owner | Super Admin | everything |
-| admin | Platform Manager | businesses, register, billing, support, reports, settings, domains |
+| admin | Platform Manager | businesses, register, support, reports, settings, domains |
 | technical | Technical Admin | register / retry setup, hosting & domains, databases, migrations, backups, security |
-| billing | Finance Admin | plans, subscriptions, payments, reports |
+| billing | Finance Admin | platform reports |
 | support | Support Agent | support, messages, announcements, notes |
 
 ## Backups
@@ -93,6 +92,13 @@ binary data such as stored images). Check it, then point `database_registry` at 
 * Custom domains: the business adds a TXT record `_faatix-verify.<domain>` (value on the Hosting page) and a CNAME to the server.
 * `BACKUP_DIR` on a Railway volume, so backups survive deploys.
 * `WEBSITE_ORIGIN` when the website is deployed.
+
+## Plans, subscriptions and trials: removed (December 2026)
+
+Faatix no longer has plans, subscriptions, subscription payments or trials (no screens, no API, no tables).
+On start, every database that still has `plans`, `subscriptions`, `subscription_payments` or `trial_records`
+first saves all their rows to `BACKUP_DIR/removed-billing-<database>-<time>.jsonl` (one `{table,row}` per line),
+then drops those tables and the views `subscription_plans` and `platform_payments` (`dropRetired` in `server/src/config/migrate.js`).
 
 ## Moving a shared business into its own database
 

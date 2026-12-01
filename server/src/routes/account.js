@@ -1,8 +1,7 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
-import { pool, corePool } from "../config/db.js";
+import { pool } from "../config/db.js";
 import { mirrorToCore } from "../lib/tenancy.js";
-import { checkPlanLimit } from "../lib/platform.js";
 import { requireAuth, audit } from "../middleware/auth.js";
 import { requirePerm, can } from "../lib/permissions.js";
 import { ah, id, text, optText, withTx, ensureOwned, badRequest, conflict, forbidden, num } from "../lib/http.js";
@@ -40,7 +39,6 @@ staffRouter.get("/", ah(async (req, res) => {
 }));
 
 staffRouter.post("/", ah(async (req, res) => {
-  await checkPlanLimit(pool, req.business.id, "users");   // the business's plan may limit its users (lib/platform.js)
   const b = req.body || {};
   const d = { fullName: text(b.fullName, 150), username: text(b.username, 30).toLowerCase(), email: optText(b.email, 190), phone: optText(b.phone, 30), roleId: id(b.roleId), password: b.password };
   const e = {};
@@ -109,11 +107,9 @@ settingsRouter.get("/", ah(async (req, res) => {
   const bid = req.business.id;
   const [[b]] = await pool.query("SELECT name, owner_name, email, phone, business_type, address, logo_path, created_at FROM businesses WHERE id = ?", [bid]);
   const [[s]] = await pool.query("SELECT currency, default_language, invoice_prefix, receipt_prefix, purchase_prefix, invoice_footer, timezone FROM business_settings WHERE business_id = ?", [bid]);
-  const [[t]] = await corePool.query("SELECT start_date, end_date, status FROM trial_records WHERE business_id = ? ORDER BY id DESC LIMIT 1", [bid]);
   res.json({
     business: { name: b.name, ownerName: b.owner_name, email: b.email, phone: b.phone, type: b.business_type, address: b.address, logoPath: b.logo_path, createdAt: b.created_at },
     settings: { currency: s.currency, defaultLanguage: s.default_language, invoicePrefix: s.invoice_prefix, receiptPrefix: s.receipt_prefix, purchasePrefix: s.purchase_prefix, invoiceFooter: s.invoice_footer, timezone: s.timezone },
-    trial: t || null,
     canEdit: can(req.user, "business.edit")
   });
 }));

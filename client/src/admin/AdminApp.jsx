@@ -4,11 +4,10 @@ import Icon from "../components/Icon.jsx";
 import { SUPPORTED, useLanguage } from "../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../services/api.js";
 import { useApi, useSubmit, Field, FormError, Loading, EmptyState, StatusBadge, SearchBox, ReasonModal, Modal, ActionMenu } from "../app/ui.jsx";
-import { date, fill, money } from "../app/format.js";
+import { date, fill } from "../app/format.js";
 import usePageTitle from "../hooks/usePageTitle.js";
 import logo from "../assets/faatix-logo.png";
 import AdminDashboard from "./AdminDashboard.jsx";
-import { Subscriptions, Payments, Plans, GivePlan, RecordPayment } from "./AdminBilling.jsx";
 import { Tickets, Messages } from "./AdminSupport.jsx";
 import { Announcements, Reports, Security, AdminsPage, SettingsPage, ExportPage, AccountPage, ShownOnce, SetPasswordModal } from "./AdminPlatform.jsx";
 import { RegisterBusiness, ProvisioningRoute, Hosting, Databases, Backups, BranchOverview, BranchLimit, BusinessModules, LogoPicker } from "./AdminTenancy.jsx";
@@ -16,8 +15,8 @@ import { RegisterBusiness, ProvisioningRoute, Hosting, Databases, Backups, Branc
 /*
  * Super Admin (platform owner) area — separate sign-in and session from businesses.
  * The sidebar (MENU) groups every page; an item shows only to roles with its permission (`perm`, lib/platform.js ADMIN_ROLES)
- * and may carry a count of what is waiting (`badge`, GET /api/admin/badges). Pages live in AdminDashboard / AdminBilling /
- * AdminSupport / AdminPlatform; businesses, trials, users and activity are here.
+ * and may carry a count of what is waiting (`badge`, GET /api/admin/badges). Pages live in AdminDashboard / AdminTenancy /
+ * AdminSupport / AdminPlatform; businesses, users and activity are here.
  */
 const MENU = [
   { id: "dashboard", icon: "grid", items: [
@@ -31,12 +30,6 @@ const MENU = [
     { to: "/admin/businesses?since=30", label: "newest" }, { to: "/admin/business-types", label: "types" }, { to: "/admin/branches", label: "branches" }] },
   { id: "infra", icon: "server", items: [
     { to: "/admin/hosting", label: "hosting" }, { to: "/admin/databases", label: "databases", perm: "databases" }, { to: "/admin/backups", label: "backups", perm: "backups" }] },
-  { id: "billing", icon: "credit-card", items: [
-    { to: "/admin/subscriptions", label: "subscriptions" }, { to: "/admin/subscriptions?filter=due", label: "due" },
-    { to: "/admin/subscriptions?filter=overdue", label: "overdue", badge: "overdue" }, { to: "/admin/subscriptions?filter=none", label: "noPlan" },
-    { to: "/admin/payments", label: "payments" }, { to: "/admin/plans", label: "plans" }] },
-  { id: "trials", icon: "clock", items: [
-    { to: "/admin/trials", label: "trialsActive" }, { to: "/admin/trials?filter=ending", label: "trialsEnding", badge: "trialsEnding" }, { to: "/admin/trials?filter=expired", label: "trialsExpired" }] },
   { id: "users", icon: "users", items: [
     { to: "/admin/users", label: "allUsers" }, { to: "/admin/users?status=disabled", label: "disabledUsers" }, { to: "/admin/admins", label: "admins" }] },
   { id: "support", icon: "message", items: [
@@ -148,10 +141,6 @@ function AdminShell({ onSignOut }) {
             <Route path="backups" element={can("backups") ? <Backups /> : <Navigate to="/admin" replace />} />
             <Route path="branches" element={<BranchOverview can={can} />} />
             <Route path="business-types" element={<BusinessTypes />} />
-            <Route path="subscriptions" element={<Subscriptions can={can} />} />
-            <Route path="payments" element={<Payments />} />
-            <Route path="plans" element={<Plans can={can} />} />
-            <Route path="trials" element={<Trials can={can} />} />
             <Route path="users" element={<Users />} />
             <Route path="admins" element={<AdminsPage can={can} />} />
             <Route path="tickets" element={<Tickets can={can} />} />
@@ -270,14 +259,13 @@ function Businesses() {
       </div>
       {list.loading && !list.data ? <Loading /> : rows.length === 0 ? <EmptyState text={t("ui.common.noResults")} /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>{t("ui.admin.businessUser")}</th><th>{t("ui.admin.owner")}</th><th>{t("ui.common.phone")}</th><th>{t("ui.admin.registered")}</th><th className="num">{t("ui.admin.users")}</th><th className="num">{t("ui.admin.transactions")}</th><th>{t("ui.admin.trial")}</th><th>{t("ui.common.status")}</th></tr></thead>
+          <thead><tr><th>{t("ui.admin.businessUser")}</th><th>{t("ui.admin.owner")}</th><th>{t("ui.common.phone")}</th><th>{t("ui.admin.registered")}</th><th className="num">{t("ui.admin.users")}</th><th className="num">{t("ui.admin.transactions")}</th><th>{t("ui.common.status")}</th></tr></thead>
           <tbody>
             {rows.map((b) => (
               <tr key={b.id}>
                 <td><Link to={`/admin/businesses/${b.id}`} className="biz-cell">{b.logoPath ? <img className="biz-cell__logo" src={fileUrl(b.logoPath)} alt="" /> : <span className="biz-cell__logo biz-cell__initial">{b.name.slice(0, 1).toUpperCase()}</span>}<span className="biz-cell__text"><strong>{b.name}</strong><small className="cell-sub">{b.slug}{b.database === "dedicated" ? ` · ${t("ui.tenancy.detail.dedicated")}` : ""}</small></span></Link></td>
                 <td>{b.owner}</td><td>{b.phone}</td><td>{date(b.createdAt, lang)}</td>
                 <td className="num">{b.users}</td><td className="num">{b.transactions}</td>
-                <td>{b.trial ? `${t(`ui.status.${b.trial.status}`)} · ${date(b.trial.endDate, lang)}` : "—"}</td>
                 <td><StatusBadge status={b.status} /></td>
               </tr>
             ))}
@@ -289,25 +277,22 @@ function Businesses() {
 }
 
 /*
- * One business: status, details (edit), owner password reset, sign everyone out, plan and payments, notes, tickets,
+ * One business: status, details (edit), owner password reset, sign everyone out, notes, tickets,
  * users, usage and recent activity. Buttons show only to roles that may use them.
  */
 function BusinessDetail({ can }) {
   const { id } = useParams();
   const { t, lang } = useLanguage();
   const d = useApi(`/api/admin/businesses/${id}`);
-  const plans = useApi("/api/admin/plans");
-  const [modal, setModal] = useState(null);   // suspended | deactivated | extend | edit | plan | pay | shown
+  const [modal, setModal] = useState(null);   // suspended | deactivated | expired | archived | edit | ownerPassword | branches
   const [shown, setShown] = useState(null);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState(null);
   if (d.loading && !d.data) return <Loading />;
   if (!d.data) return <EmptyState text={t("ui.errors.notFound")} />;
-  const { business: b, users, usage, trial, activity, subscription: s, payments, notes, tickets, owner, database, provisioning } = d.data;
+  const { business: b, users, usage, activity, notes, tickets, owner, database, provisioning } = d.data;
   const settingUp = ["pending", "provisioning"].includes(b.status);
   const signin = b.url || (b.link ? `${window.location.origin}${b.link}` : null);
-  const cur = plans.data?.currency || "USD";
-  const m = (v) => money(v, cur, lang);
   const close = () => { setModal(null); d.reload(); };
   const setStatus = (status, reason) => apiRequest(`/api/admin/businesses/${b.id}`, { method: "PATCH", body: { status, reason } }).then(() => d.reload());
   const resetOwner = () => { setMsg(null); setModal("ownerPassword"); };
@@ -329,7 +314,6 @@ function BusinessDetail({ can }) {
           {can("businesses") && <button type="button" className="btn btn--outline" onClick={() => setModal("edit")}><Icon name="pencil" /><span>{t("ui.platform.editDetails")}</span></button>}
           {/* the owner's account and the sessions */}
           <ActionMenu label={t("ui.groups.access")} icon="user-key" items={[
-            can("businesses") && trial && !s && { label: t("ui.admin.extend"), icon: "clock", onClick: () => setModal("extend") },
             can("businesses") && owner && { label: t("ui.platform.resetOwner"), icon: "lock", onClick: resetOwner },
             can("security") && { label: t("ui.platform.signOutAll"), icon: "log-out", onClick: signOutAll }
           ]} />
@@ -350,37 +334,13 @@ function BusinessDetail({ can }) {
         </dl>
         <p className="page-help"><Icon name="lock" /> {t("ui.admin.privacy")}</p>
       </section>
-      <div className="split-view">
-        <section className="panel-card">
-          <h2 className="panel-card__title"><Icon name="credit-card" /> {t("ui.platform.planPayments")}</h2>
-          {s ? (
-            <dl className="sub-card__facts">
-              <div><dt>{t("ui.billing.plan")}</dt><dd><b>{s.plan}</b> · {t(`ui.billing.cycles.${s.cycle}`)}</dd></div>
-              <div><dt>{t("ui.billing.price")}</dt><dd>{m(s.price)}</dd></div>
-              <div><dt>{t("ui.billing.paidUntil")}</dt><dd>{date(s.periodEnd, lang)}</dd></div>
-              <div><dt>{t("ui.common.status")}</dt><dd>{t(`ui.billing.statuses.${s.status}`)}</dd></div>
-            </dl>
-          ) : <p className="muted">{trial ? `${t("ui.admin.trial")}: ${t(`ui.status.${trial.status}`)} · ${date(trial.start_date, lang)} – ${date(trial.end_date, lang)}` : t("ui.billing.noPlanYet")}</p>}
-          {can("billing") && (
-            <div className="form-actions">
-              {s && s.status !== "cancelled" && <button type="button" className="btn btn--primary btn--sm" onClick={() => setModal("pay")}><Icon name="wallet" /><span>{t("ui.billing.recordPayment")}</span></button>}
-              <button type="button" className="btn btn--outline btn--sm" onClick={() => setModal("plan")}>{t(s ? "ui.billing.changePlan" : "ui.billing.givePlan")}</button>
-            </div>
-          )}
-          {payments.length > 0 && (
-            <table className="table table--compact"><tbody>{payments.slice(0, 8).map((p) => (
-              <tr key={p.id}><td>{date(p.paidAt, lang)}</td><td>{p.plan || "—"}<small className="cell-sub">{t(`ui.billing.methods.${p.method}`)}{p.reference ? ` · ${p.reference}` : ""}</small></td><td className="num"><b>{m(p.amount)}</b></td></tr>
-            ))}</tbody></table>
-          )}
-        </section>
-        <section className="panel-card">
-          <h2 className="panel-card__title"><Icon name="file-chart" /> {t("ui.platform.notes")}</h2>
-          {can("notes") && <form onSubmit={addNote} className="note-form"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("ui.platform.notePh")} /><button type="submit" className="btn btn--primary btn--sm" disabled={!note.trim()}>{t("ui.common.add")}</button></form>}
-          {notes.length === 0 ? <p className="muted">{t("ui.platform.noNotes")}</p> : (
-            <ul className="note-list">{notes.map((n) => <li key={n.id}><p>{n.note}</p><small className="muted">{n.admin || "—"} · {date(n.at, lang, true)}{can("notes") && <button type="button" className="link-btn" onClick={() => delNote(n)}> {t("ui.common.delete")}</button>}</small></li>)}</ul>
-          )}
-        </section>
-      </div>
+      <section className="panel-card">
+        <h2 className="panel-card__title"><Icon name="file-chart" /> {t("ui.platform.notes")}</h2>
+        {can("notes") && <form onSubmit={addNote} className="note-form"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("ui.platform.notePh")} /><button type="submit" className="btn btn--primary btn--sm" disabled={!note.trim()}>{t("ui.common.add")}</button></form>}
+        {notes.length === 0 ? <p className="muted">{t("ui.platform.noNotes")}</p> : (
+          <ul className="note-list">{notes.map((n) => <li key={n.id}><p>{n.note}</p><small className="muted">{n.admin || "—"} · {date(n.at, lang, true)}{can("notes") && <button type="button" className="link-btn" onClick={() => delNote(n)}> {t("ui.common.delete")}</button>}</small></li>)}</ul>
+        )}
+      </section>
       <div className="split-view">
         <section className="panel-card">
           <h2 className="panel-card__title">{t("ui.admin.usage")}</h2>
@@ -408,10 +368,7 @@ function BusinessDetail({ can }) {
       {modal === "branches" && <BranchLimit business={{ id: b.id, name: b.name, limitFrom: b.maxBranches ? "business" : null, limit: b.maxBranches }} onClose={() => setModal(null)} onDone={close} />}
       {["suspended", "deactivated", "expired", "archived"].includes(modal) && <ReasonModal title={modal === "expired" ? t("ui.tenancy.detail.expire") : modal === "archived" ? t("ui.tenancy.detail.archive") : t(`ui.admin.${modal === "suspended" ? "suspend" : "deactivate"}`)} help={t("ui.admin.reasonRequired")} confirmLabel={t("ui.common.confirm")}
         onConfirm={(reason) => setStatus(modal, reason)} onClose={() => setModal(null)} />}
-      {modal === "extend" && <ExtendTrial business={b} onClose={() => setModal(null)} onDone={close} />}
       {modal === "edit" && <EditBusiness business={b} onClose={() => setModal(null)} onDone={close} />}
-      {modal === "plan" && <GivePlan business={{ id: b.id, name: b.name, planId: s?.planId, cycle: s?.cycle }} plans={plans.data?.plans || []} currency={cur} onClose={() => setModal(null)} onDone={close} />}
-      {modal === "pay" && s && <RecordPayment sub={{ businessId: b.id, business: b.name, plan: s.plan, cycle: s.cycle, price: s.price, periodEnd: s.periodEnd }} currency={cur} onClose={() => setModal(null)} onDone={close} />}
       {shown && <ShownOnce title={shown.title} username={shown.username} password={shown.password} onClose={() => setShown(null)} />}
     </div>
   );
@@ -452,28 +409,6 @@ function EditBusiness({ business: b, onClose, onDone }) {
   );
 }
 
-/* Extend a business's trial by a number of days (recorded in the platform activity log) */
-function ExtendTrial({ business, onClose, onDone }) {
-  const { t } = useLanguage();
-  const [days, setDays] = useState("7");
-  const sub = useSubmit();
-  const save = async (e) => { e.preventDefault(); if (await sub.run(() => apiRequest(`/api/admin/businesses/${business.id}/trial`, { method: "PATCH", body: { days: Number(days) } }))) onDone(); };
-  return (
-    <Modal title={fill(t("ui.admin.extendTitle"), { name: business.name })} onClose={onClose}>
-      <form onSubmit={save} className="form-grid">
-        <Field label={t("ui.admin.extendDays")} error={sub.fieldErrors.days}>
-          <div className="seg">{["7", "14", "30"].map((d) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{d}</button>)}</div>
-        </Field>
-        <FormError error={sub.formError} />
-        <div className="form-actions">
-          <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button>
-          <button type="submit" className="btn btn--primary" disabled={sub.busy}>{t("ui.admin.extend")}</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function BusinessTypes() {
   const { t, lang } = useLanguage();
   const d = useApi("/api/admin/business-types");
@@ -492,35 +427,6 @@ function BusinessTypes() {
           ))}</tbody>
         </table></div>
       )}
-    </div>
-  );
-}
-
-/* Trials: active, ending within 7 days, expired; each can be extended */
-function Trials({ can }) {
-  const { t, lang } = useLanguage();
-  const [params] = useSearchParams();
-  const filter = params.get("filter") || "";
-  const d = useApi(`/api/admin/trials?filter=${filter}`);
-  const [extending, setExtending] = useState(null);
-  const rows = d.data?.trials || [];
-  return (
-    <div className="page">
-      <h1 className="admin-title">{t(`ui.admin.menu.${filter === "ending" ? "trialsEnding" : filter === "expired" ? "trialsExpired" : "trialsActive"}`)}</h1>
-      {!d.data ? <Loading /> : rows.length === 0 ? <EmptyState icon="clock" text={t("ui.admin.noTrials")} /> : (
-        <div className="table-wrap"><table className="table">
-          <thead><tr><th>{t("ui.admin.businessUser")}</th><th>{t("ui.admin.owner")}</th><th>{t("ui.common.phone")}</th><th>{t("ui.admin.starts")}</th><th>{t("ui.admin.ends")}</th><th className="num">{t("ui.admin.daysLeft")}</th><th /></tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.businessId}>
-              <td><Link to={`/admin/businesses/${r.businessId}`}><strong>{r.name}</strong></Link></td>
-              <td>{r.owner}</td><td>{r.phone}</td><td>{date(r.start, lang)}</td><td>{date(r.end, lang)}</td>
-              <td className={"num" + (r.daysLeft <= 3 ? " is-neg" : "")}>{Math.max(0, r.daysLeft)}</td>
-              <td>{can("businesses") && <button type="button" className="btn btn--outline btn--sm" onClick={() => setExtending({ id: r.businessId, name: r.name })}>{t("ui.admin.extend")}</button>}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-      )}
-      {extending && <ExtendTrial business={extending} onClose={() => setExtending(null)} onDone={() => { setExtending(null); d.reload(); }} />}
     </div>
   );
 }

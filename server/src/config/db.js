@@ -4,7 +4,7 @@ import { env } from "./env.js";
 
 /*
  * Databases
- *   corePool — the central platform database (DB_NAME, e.g. "faatix"): businesses registry, plans, subscriptions,
+ *   corePool — the central platform database (DB_NAME, e.g. "faatix"): businesses registry,
  *              super admins, support, settings … and the data of businesses that still share it ("shared" mode).
  *   pool     — "the database of the business this request belongs to". It is a stand-in that forwards every call
  *              to the tenant pool chosen for the current request (lib/tenancy.js → tenantContext), or to corePool
