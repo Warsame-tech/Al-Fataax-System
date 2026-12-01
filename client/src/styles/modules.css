@@ -2062,9 +2062,9 @@ tr.acc-docs .table { background: transparent; }
 
 /* ===== Super admin: pages fill the screen; one flat sidebar (no sub-menus) in a larger, clearer font ===== */
 .admin-layout > .admin-main { width: 100%; max-width: none; margin: 0; }
-.admin-side { padding: 16px 12px 28px; font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif; }
+.admin-side { padding: 12px 6px 24px; font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif; }
 .admin-side__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
-.admin-side__item { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 11px; color: #3b4257; font-size: 1.02rem; font-weight: 600; letter-spacing: .005em; text-decoration: none; transition: background .12s, color .12s; }
+.admin-side__item { display: flex; align-items: center; gap: 9px; padding: 10px 8px; white-space: nowrap; border-radius: 11px; color: #3b4257; font-size: 1.02rem; font-weight: 600; letter-spacing: .005em; text-decoration: none; transition: background .12s, color .12s; }
 .admin-side__item .icon { width: 20px; height: 20px; flex: none; opacity: .8; }
 .admin-side__item:hover { background: var(--soft, #f3f5fa); color: var(--navy); }
 .admin-side__item.is-current { background: #eef1ff; color: var(--navy); font-weight: 700; box-shadow: inset 3px 0 0 var(--navy); }
