@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Icon from "../components/Icon.jsx";
 import { SUPPORTED, useLanguage } from "../i18n/LanguageContext.jsx";
@@ -10,39 +10,31 @@ import logo from "../assets/faatix-logo.png";
 import AdminDashboard from "./AdminDashboard.jsx";
 import { Tickets, Messages } from "./AdminSupport.jsx";
 import { Announcements, Reports, Security, AdminsPage, SettingsPage, ExportPage, AccountPage, ShownOnce, SetPasswordModal } from "./AdminPlatform.jsx";
+import Payments from "./AdminPayments.jsx";
+import { useBusinessTypes } from "./useBusinessTypes.js";
 import { RegisterBusiness, ProvisioningRoute, Hosting, Databases, Backups, BranchOverview, BranchLimit, BusinessModules, LogoPicker } from "./AdminTenancy.jsx";
 
 /*
  * Super Admin (platform owner) area — separate sign-in and session from businesses.
- * The sidebar (MENU) groups every page; an item shows only to roles with its permission (`perm`, lib/platform.js ADMIN_ROLES)
- * and may carry a count of what is waiting (`badge`, GET /api/admin/badges). Pages live in AdminDashboard / AdminTenancy /
- * AdminSupport / AdminPlatform; businesses, users and activity are here.
+ * The sidebar (MENU) is one list without sub-menus; an item shows only to roles with its permission (`perm`, lib/platform.js ADMIN_ROLES).
+ * Pages live in AdminDashboard / AdminTenancy / AdminPayments / AdminPlatform; businesses, business types, users and activity are here.
+ * Pages without a menu item (support, announcements, reports, backups, health) still open from their links.
  */
 const MENU = [
-  { id: "dashboard", icon: "grid", items: [
-    { to: "/admin", label: "overview" }, { to: "/admin/health", label: "health" }] },
-  { id: "businesses", icon: "briefcase", items: [
-    { to: "/admin/businesses/create", label: "register", perm: "provision" },
-    { to: "/admin/businesses", label: "all" }, { to: "/admin/businesses?status=active", label: "active" },
-    { to: "/admin/businesses?status=provisioning", label: "settingUp" }, { to: "/admin/businesses?status=suspended", label: "suspended" },
-    { to: "/admin/businesses?status=expired", label: "expired" }, { to: "/admin/businesses?status=archived", label: "archived" },
-    { to: "/admin/businesses?status=deactivated", label: "deactivated" },
-    { to: "/admin/businesses?since=30", label: "newest" }, { to: "/admin/business-types", label: "types" }, { to: "/admin/branches", label: "branches" }] },
-  { id: "infra", icon: "server", items: [
-    { to: "/admin/hosting", label: "hosting" }, { to: "/admin/databases", label: "databases", perm: "databases" }, { to: "/admin/backups", label: "backups", perm: "backups" }] },
-  { id: "users", icon: "users", items: [
-    { to: "/admin/users", label: "allUsers" }, { to: "/admin/users?status=disabled", label: "disabledUsers" }, { to: "/admin/admins", label: "admins" }] },
-  { id: "support", icon: "message", items: [
-    { to: "/admin/tickets?status=waiting", label: "waitingTickets", badge: "tickets" }, { to: "/admin/tickets", label: "allTickets" },
-    { to: "/admin/messages", label: "messages", badge: "messages" }] },
-  { id: "communication", icon: "bell", items: [{ to: "/admin/announcements", label: "announcements" }] },
-  { id: "reportsMenu", icon: "file-chart", perm: "reports", items: [{ to: "/admin/reports", label: "reports" }] },
-  { id: "activity", icon: "activity", items: [
-    { to: "/admin/security", label: "security", perm: "security" }, { to: "/admin/audit", label: "allActivity" },
-    { to: "/admin/audit?kind=admin", label: "adminActions" }, { to: "/admin/audit?kind=logins", label: "logins" }] },
-  { id: "system", icon: "settings", items: [
-    { to: "/admin/settings", label: "settings", perm: "settings" }, { to: "/admin/export", label: "export", perm: "export" }] },
-  { id: "myAccount", icon: "user-key", items: [{ to: "/admin/account", label: "account" }] }
+  { to: "/admin", label: "dashboard", icon: "grid" },
+  { to: "/admin/businesses", label: "businesses", icon: "briefcase" },
+  { to: "/admin/businesses/create", label: "register", icon: "plus", perm: "provision" },
+  { to: "/admin/business-types", label: "types", icon: "tag" },
+  { to: "/admin/branches", label: "branches", icon: "branch" },
+  { to: "/admin/payments", label: "payments", icon: "credit-card", perm: "billing" },
+  { to: "/admin/hosting", label: "hosting", icon: "globe" },
+  { to: "/admin/databases", label: "databases", icon: "database", perm: "databases" },
+  { to: "/admin/users", label: "users", icon: "users" },
+  { to: "/admin/admins", label: "admins", icon: "shield-check" },
+  { to: "/admin/audit", label: "activity", icon: "activity" },
+  { to: "/admin/security", label: "security", icon: "lock", perm: "security" },
+  { to: "/admin/settings", label: "settings", icon: "settings", perm: "settings" },
+  { to: "/admin/export", label: "export", icon: "download", perm: "export" }
 ];
 
 export default function AdminApp() {
@@ -103,10 +95,8 @@ function AdminShell({ onSignOut }) {
   const navigate = useNavigate();
   const me = useApi("/api/admin/me");
   const [menuOpen, setMenuOpen] = useState(false);   // phones: the sidebar slides in
-  const [badges, setBadges] = useState({});
   const { pathname, search } = useLocation();
-  const loadBadges = useCallback(() => apiRequest("/api/admin/badges").then(setBadges).catch(() => {}), []);
-  useEffect(() => { setMenuOpen(false); window.scrollTo(0, 0); loadBadges(); }, [pathname, search, loadBadges]);
+  useEffect(() => { setMenuOpen(false); window.scrollTo(0, 0); }, [pathname, search]);
   const signOut = async () => { await apiRequest("/api/admin/sign-out", { method: "POST" }).catch(() => {}); onSignOut(); navigate("/admin/signin"); };
   if (!me.data) return <div className="app-loading"><span className="app-spinner" /></div>;
   const admin = me.data.admin;
@@ -119,14 +109,14 @@ function AdminShell({ onSignOut }) {
           <Link to="/admin" className="app-bar__brand"><img src={logo} alt="Faatix" /></Link>
           <span className="admin-badge"><Icon name="shield-check" />{t("ui.admin.title")}</span>
           <div className="app-bar__actions">
-            <span className="admin-who"><Icon name="user" /><span>{admin.username}<small>{t(`ui.platform.roles.${admin.role}`)}</small></span></span>
+            <Link to="/admin/account" className="admin-who" title={t("ui.admin.menu.account")}><Icon name="user" /><span>{admin.username}<small>{t(`ui.platform.roles.${admin.role}`)}</small></span></Link>
             <div className="lang-switch" role="group">{SUPPORTED.map((c) => <button key={c} type="button" aria-pressed={lang === c} onClick={() => setLang(c)}>{c.toUpperCase()}</button>)}</div>
             <button type="button" className="app-signout" onClick={signOut}><Icon name="log-out" /><span>{t("ui.admin.signOut")}</span></button>
           </div>
         </div>
       </header>
       <div className={"admin-layout" + (menuOpen ? " is-menu-open" : "")}>
-        <AdminSidebar can={can} badges={badges} />
+        <AdminSidebar can={can} />
         {menuOpen && <button type="button" className="admin-scrim" aria-label={t("ui.common.close")} onClick={() => setMenuOpen(false)} />}
         <main className="app-main admin-main">
           <Routes>
@@ -140,7 +130,8 @@ function AdminShell({ onSignOut }) {
             <Route path="databases" element={can("databases") ? <Databases /> : <Navigate to="/admin" replace />} />
             <Route path="backups" element={can("backups") ? <Backups /> : <Navigate to="/admin" replace />} />
             <Route path="branches" element={<BranchOverview can={can} />} />
-            <Route path="business-types" element={<BusinessTypes />} />
+            <Route path="business-types" element={<BusinessTypes can={can} />} />
+            <Route path="payments" element={can("billing") ? <Payments can={can} /> : <Navigate to="/admin" replace />} />
             <Route path="users" element={<Users />} />
             <Route path="admins" element={<AdminsPage can={can} />} />
             <Route path="tickets" element={<Tickets can={can} />} />
@@ -160,47 +151,25 @@ function AdminShell({ onSignOut }) {
   );
 }
 
-/*
- * The sidebar: a group per menu, its sub-menus under it. The group of the page you are on opens by itself; the others
- * open / close on a click. A sub-menu is "current" when the address (and its filter) is exactly its link; a business's
- * own page counts as "All businesses". Counts (badges) show what is waiting.
- */
-function AdminSidebar({ can, badges }) {
+/* The sidebar: one link per page; the link of the page you are on is marked (a business's page counts as Businesses) */
+function AdminSidebar({ can }) {
   const { t } = useLanguage();
-  const { pathname, search } = useLocation();
-  const here = `${pathname.replace(/\/$/, "") || "/admin"}${search}`;
-  const isCurrent = (to) => to === here || (to === "/admin/businesses" && /^\/admin\/businesses\/\d+/.test(pathname));
-  const menu = MENU.filter((g) => !g.perm || can(g.perm)).map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(i.perm)) })).filter((g) => g.items.length);
-  const groupOf = menu.find((g) => g.items.some((i) => isCurrent(i.to)))?.id;
-  const [open, setOpen] = useState(() => new Set([groupOf || "dashboard"]));
-  useEffect(() => { if (groupOf) setOpen((s) => new Set([...s, groupOf])); }, [groupOf]);
-  const toggle = (id) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const { pathname } = useLocation();
+  const path = pathname.replace(/\/$/, "") || "/admin";
+  const isCurrent = (to) => to === "/admin" ? path === "/admin"
+    : to === "/admin/businesses" ? path === to || (/^\/admin\/businesses\/\d+/.test(path))
+    : path === to || path.startsWith(`${to}/`);
   return (
     <nav className="admin-side" id="admin-side" aria-label={t("ui.admin.menu.menu")}>
-      {menu.map((g) => {
-        const waiting = g.items.reduce((s, i) => s + (i.badge ? badges[i.badge] || 0 : 0), 0);
-        return (
-          <div key={g.id} className={"admin-side__group" + (groupOf === g.id ? " is-here" : "")}>
-            <button type="button" className="admin-side__head" aria-expanded={open.has(g.id)} onClick={() => toggle(g.id)}>
-              <Icon name={g.icon} /><span>{t(`ui.admin.menu.${g.id}`)}</span>
-              {waiting > 0 && !open.has(g.id) && <span className="admin-side__badge">{waiting}</span>}
-              <Icon name="chevron-down" className="admin-side__chev" />
-            </button>
-            {open.has(g.id) && (
-              <ul>
-                {g.items.map((i) => (
-                  <li key={i.to}>
-                    <Link to={i.to} className={"admin-side__link" + (isCurrent(i.to) ? " is-current" : "")} aria-current={isCurrent(i.to) ? "page" : undefined}>
-                      <span>{t(`ui.admin.menu.${i.label}`)}</span>
-                      {i.badge && badges[i.badge] > 0 && <span className="admin-side__badge">{badges[i.badge]}</span>}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        );
-      })}
+      <ul className="admin-side__list">
+        {MENU.filter((i) => !i.perm || can(i.perm)).map((i) => (
+          <li key={i.to}>
+            <Link to={i.to} className={"admin-side__item" + (isCurrent(i.to) ? " is-current" : "")} aria-current={isCurrent(i.to) ? "page" : undefined}>
+              <Icon name={i.icon} /><span>{t(`ui.admin.side.${i.label}`)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </nav>
   );
 }
@@ -232,10 +201,11 @@ function Health() {
   );
 }
 
-/* Businesses: the sidebar's sub-menus set the filter in the address (status / since / type); the list follows it */
+/* Businesses: the status list (and ?type= from Business types) filters the list */
 const STATUSES = ["pending", "provisioning", "active", "suspended", "expired", "archived", "deactivated"];
 function Businesses() {
   const { t, lang } = useLanguage();
+  const types = useBusinessTypes();
   const me = useApi("/api/admin/me");
   const canRegister = me.data?.admin?.permissions?.includes("provision");
   const [params, setParams] = useSearchParams();
@@ -245,7 +215,7 @@ function Businesses() {
   const type = params.get("type") || "";
   const list = useApi(`/api/admin/businesses?${new URLSearchParams({ q, status, since, type })}`);
   const rows = list.data?.businesses || [];
-  const title = status ? (status === "provisioning" ? t("ui.admin.menu.settingUp") : t(`ui.status.${status}`)) : since ? t("ui.admin.menu.newest") : type ? `${t("ui.admin.businesses")} · ${t(`register.types.${type}`)}` : t("ui.admin.menu.all");
+  const title = status ? (status === "provisioning" ? t("ui.admin.menu.settingUp") : t(`ui.status.${status}`)) : since ? t("ui.admin.menu.newest") : type ? `${t("ui.admin.businesses")} · ${types.name(type)}` : t("ui.admin.menu.all");
   return (
     <div className="page">
       <h1 className="admin-title">{title}</h1>
@@ -283,6 +253,7 @@ function Businesses() {
 function BusinessDetail({ can }) {
   const { id } = useParams();
   const { t, lang } = useLanguage();
+  const types = useBusinessTypes();
   const d = useApi(`/api/admin/businesses/${id}`);
   const [modal, setModal] = useState(null);   // suspended | deactivated | expired | archived | edit | ownerPassword | branches
   const [shown, setShown] = useState(null);
@@ -305,7 +276,7 @@ function BusinessDetail({ can }) {
       <section className="panel-card admin-biz">
         <div className="admin-biz__head">
           {b.logoPath ? <img src={fileUrl(b.logoPath)} alt="" /> : <span className="admin-biz__initial">{b.name.slice(0, 1)}</span>}
-          <div><h1>{b.name}</h1><p className="muted">{b.owner} · {b.phone}{b.email ? ` · ${b.email}` : ""}</p><p className="muted">{t(`register.types.${b.type}`)} · {t("ui.admin.registered")} {date(b.createdAt, lang)}{b.address ? ` · ${b.address}` : ""}</p></div>
+          <div><h1>{b.name}</h1><p className="muted">{b.owner} · {b.phone}{b.email ? ` · ${b.email}` : ""}</p><p className="muted">{types.name(b.type)} · {t("ui.admin.registered")} {date(b.createdAt, lang)}{b.address ? ` · ${b.address}` : ""}</p></div>
           <StatusBadge status={b.status} />
         </div>
         <div className="form-actions admin-biz__actions">
@@ -374,9 +345,10 @@ function BusinessDetail({ can }) {
   );
 }
 
-const TYPES = ["supermarket", "cosmetics", "fashion", "pharmacy", "electronics", "jewelry", "fabric", "restaurant", "cafe", "fast_food", "bakery", "juice_bar", "food_truck", "takeaway", "food_other"];
 function EditBusiness({ business: b, onClose, onDone }) {
   const { t } = useLanguage();
+  const types = useBusinessTypes();
+  const options = types.list.filter((x) => x.active || x.type === b.type);
   const [f, setF] = useState({ name: b.name, ownerName: b.owner, phone: b.phone || "", email: b.email || "", address: b.address || "", type: b.type });
   const [logo, setLogo] = useState({ file: null, removed: false });
   const sub = useSubmit();
@@ -398,7 +370,7 @@ function EditBusiness({ business: b, onClose, onDone }) {
         <Field label={t("ui.common.phone")} error={sub.fieldErrors.phone}><input className="input" value={f.phone} onChange={set("phone")} /></Field>
         <Field label={t("ui.admin.email")} error={sub.fieldErrors.email}><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
         <Field label={t("ui.common.address")}><input className="input" value={f.address} onChange={set("address")} /></Field>
-        <Field label={t("ui.admin.type")}><select className="input" value={f.type} onChange={set("type")}>{TYPES.map((x) => <option key={x} value={x}>{t(`register.types.${x}`)}</option>)}</select></Field>
+        <Field label={t("ui.admin.type")}><select className="input" value={f.type} onChange={set("type")}>{!types.ready && <option value={b.type}>{b.type}</option>}{options.map((x) => <option key={x.type} value={x.type}>{types.name(x.type)}</option>)}</select></Field>
         <div className="ff--full"><LogoPicker file={logo.file} current={logo.removed ? null : b.logoPath ? fileUrl(b.logoPath) : null} error={sub.fieldErrors.logo}
           onChange={(file) => setLogo({ file, removed: false })} onRemove={() => setLogo({ file: null, removed: true })} /></div>
         <p className="muted ff--full">{t("ui.platform.typeChangeNote")}</p>
@@ -409,25 +381,74 @@ function EditBusiness({ business: b, onClose, onDone }) {
   );
 }
 
-function BusinessTypes() {
+/*
+ * Business types: the kinds of business Faatix registers. Add a new type (it uses the general screens of the
+ * business app), rename an added type, switch any type off (it is no longer offered when registering; businesses
+ * of that type keep working). Built-in types have their own screens and keep their names.
+ */
+function BusinessTypes({ can }) {
   const { t, lang } = useLanguage();
-  const d = useApi("/api/admin/business-types");
+  const types = useBusinessTypes();
+  const [name, setName] = useState("");
+  const [editing, setEditing] = useState(null);
+  const sub = useSubmit();
+  const add = async (e) => {
+    e.preventDefault();
+    if (await sub.run(() => apiRequest("/api/admin/business-types", { method: "POST", body: { name } }))) { setName(""); types.reload(); }
+  };
+  const toggle = async (x) => { await apiRequest(`/api/admin/business-types/${x.type}`, { method: "PATCH", body: { isActive: !x.active } }); types.reload(); };
   return (
     <div className="page">
       <h1 className="admin-title">{t("ui.admin.menu.types")}</h1>
-      {!d.data ? <Loading /> : d.data.types.length === 0 ? <EmptyState text={t("ui.common.noResults")} /> : (
+      {can("businesses") && (
+        <form className="panel-card type-add" onSubmit={add}>
+          <h2 className="panel-card__title"><Icon name="plus" /> {t("ui.types.add")}</h2>
+          <div className="type-add__row">
+            <Field label={t("ui.types.name")} error={sub.fieldErrors.name}><input className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={t("ui.types.namePh")} /></Field>
+            <button type="submit" className="btn btn--primary" disabled={sub.busy || name.trim().length < 2}><Icon name="plus" /><span>{t("ui.common.add")}</span></button>
+          </div>
+          <p className="muted">{t("ui.types.help")}</p>
+          <FormError error={sub.formError} />
+        </form>
+      )}
+      {!types.ready ? <Loading /> : types.list.length === 0 ? <EmptyState text={t("ui.common.noResults")} /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>{t("ui.admin.type")}</th><th className="num">{t("ui.admin.count")}</th><th className="num">{t("ui.admin.menu.active")}</th><th>{t("ui.admin.latest")}</th><th /></tr></thead>
-          <tbody>{d.data.types.map((x) => (
-            <tr key={x.type}>
-              <td><strong>{t(`register.types.${x.type}`).startsWith("register.") ? x.type : t(`register.types.${x.type}`)}</strong></td>
-              <td className="num">{x.count}</td><td className="num">{x.active}</td><td>{date(x.latest, lang)}</td>
-              <td><Link className="btn btn--outline btn--sm" to={`/admin/businesses?type=${encodeURIComponent(x.type)}`}>{t("ui.admin.view")}</Link></td>
+          <thead><tr><th>{t("ui.admin.type")}</th><th>{t("ui.types.screens")}</th><th className="num">{t("ui.admin.count")}</th><th className="num">{t("ui.admin.menu.active")}</th><th>{t("ui.admin.latest")}</th><th>{t("ui.types.offered")}</th><th /></tr></thead>
+          <tbody>{types.list.map((x) => (
+            <tr key={x.type} className={x.active ? "" : "is-off"}>
+              <td><strong>{types.name(x.type)}</strong><small className="cell-sub"><code>{x.type}</code></small></td>
+              <td>{x.builtIn ? t("ui.types.ownScreens") : t("ui.types.generalScreens")}</td>
+              <td className="num">{x.count}</td><td className="num">{x.activeBusinesses}</td><td>{x.latest ? date(x.latest, lang) : "—"}</td>
+              <td>{x.unlisted ? "—" : <span className={`badge-status badge-status--${x.active ? "paid" : "cancelled"}`}>{t(x.active ? "ui.types.on" : "ui.types.off")}</span>}</td>
+              <td>
+                <ActionMenu title={types.name(x.type)} items={[
+                  x.count > 0 && { label: t("ui.admin.view"), icon: "eye", to: `/admin/businesses?type=${encodeURIComponent(x.type)}` },
+                  can("businesses") && !x.unlisted && !x.builtIn && { label: t("ui.types.rename"), icon: "pencil", onClick: () => setEditing(x) },
+                  can("businesses") && !x.unlisted && { label: t(x.active ? "ui.types.switchOff" : "ui.types.switchOn"), icon: x.active ? "eye-off" : "eye", onClick: () => toggle(x) }
+                ]} />
+              </td>
             </tr>
           ))}</tbody>
         </table></div>
       )}
+      {editing && <RenameType type={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); types.reload(); }} />}
     </div>
+  );
+}
+
+function RenameType({ type, onClose, onDone }) {
+  const { t } = useLanguage();
+  const [name, setName] = useState(type.name);
+  const sub = useSubmit();
+  const save = async (e) => { e.preventDefault(); if (await sub.run(() => apiRequest(`/api/admin/business-types/${type.type}`, { method: "PATCH", body: { name } }))) onDone(); };
+  return (
+    <Modal title={t("ui.types.rename")} onClose={onClose}>
+      <form onSubmit={save} className="form-grid">
+        <Field label={t("ui.types.name")} error={sub.fieldErrors.name}><input className="input" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} /></Field>
+        <FormError error={sub.formError} />
+        <div className="form-actions"><button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button><button type="submit" className="btn btn--primary" disabled={sub.busy || name.trim().length < 2}>{t("ui.common.save")}</button></div>
+      </form>
+    </Modal>
   );
 }
 

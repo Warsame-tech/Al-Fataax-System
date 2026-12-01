@@ -178,7 +178,7 @@ router.patch("/businesses/:id", requireAdminPerm("businesses"), ah(async (req, r
 }));
 
 const BUSINESS_STATUSES = ["pending", "provisioning", "active", "suspended", "expired", "archived", "deactivated"];
-const TYPES = ["supermarket", "cosmetics", "fashion", "pharmacy", "electronics", "jewelry", "fabric", "restaurant", "cafe", "fast_food", "bakery", "juice_bar", "food_truck", "takeaway", "food_other"];
+const BUILT_IN_TYPES = ["supermarket", "cosmetics", "fashion", "pharmacy", "electronics", "jewelry", "fabric", "restaurant", "cafe", "fast_food", "bakery", "juice_bar", "food_truck", "takeaway", "food_other"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /* super admin passwords: at least 10 characters, letters and numbers (as for My account → password) */
 const adminPasswordOk = (p) => p.length >= 10 && p.length <= 200 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
@@ -193,7 +193,8 @@ router.put("/businesses/:id", requireAdminPerm("businesses"), ah(async (req, res
   if (!d.owner) e.ownerName = "required";
   if (!d.phone) e.phone = "required";
   if (d.email && !EMAIL.test(d.email)) e.email = "invalidEmail";
-  if (!TYPES.includes(d.type)) e.type = "required";
+  const [[known]] = await pool.query("SELECT code FROM business_types WHERE code = ?", [d.type]);
+  if (!known && !BUILT_IN_TYPES.includes(d.type)) e.type = "required";
   if (Object.keys(e).length) throw badRequest(e);
   const [[old]] = await pool.query("SELECT name, owner_name, phone, email, address, business_type FROM businesses WHERE id = ?", [bid || 0]);
   if (!old) return res.status(404).json({ code: "notFound" });
@@ -245,11 +246,53 @@ router.delete("/businesses/:id/notes/:noteId", requireAdminPerm("notes"), ah(asy
   res.json({ code: "saved" });
 }));
 
-/* GET /api/admin/business-types — how many businesses of each type (and how many are active) */
+/* Business types (Super admin → Business types). Built-in types have their own screens in the business app
+ * (lib/businessProfiles.js); a type added here uses the general screens.
+ *   GET   /api/admin/business-types            every type with how many businesses use it
+ *   POST  /api/admin/business-types            { name } — the code is made from the name
+ *   PATCH /api/admin/business-types/:code      { name?, isActive? } */
 router.get("/business-types", ah(async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT business_type type, COUNT(*) n, SUM(status = 'active') active, MAX(created_at) latest FROM businesses GROUP BY business_type ORDER BY n DESC`);
-  res.json({ types: rows.map((r) => ({ type: r.type, count: num(r.n), active: num(r.active), latest: r.latest })) });
+    `SELECT t.code, t.name, t.is_active, t.sort_order, t.created_at, COUNT(b.id) n, COALESCE(SUM(b.status = 'active'), 0) active, MAX(b.created_at) latest
+       FROM business_types t LEFT JOIN businesses b ON b.business_type = t.code GROUP BY t.code ORDER BY t.sort_order, t.name`);
+  // types still used by a business but missing from the list
+  const [extra] = await pool.query(
+    `SELECT business_type code, COUNT(*) n, SUM(status = 'active') active, MAX(created_at) latest FROM businesses
+      WHERE business_type NOT IN (SELECT code FROM business_types) GROUP BY business_type`);
+  res.json({ types: [...rows, ...extra.map((x) => ({ ...x, name: x.code, is_active: 0, unlisted: true }))].map((r) => ({
+    type: r.code, name: r.name, active: Boolean(r.is_active), builtIn: BUILT_IN_TYPES.includes(r.code), unlisted: Boolean(r.unlisted),
+    count: num(r.n), activeBusinesses: num(r.active), latest: r.latest })) });
+}));
+
+router.post("/business-types", requireAdminPerm("businesses"), ah(async (req, res) => {
+  const name = text(req.body?.name, 80);
+  if (name.length < 2) throw badRequest({ name: "required" });
+  const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 34) || "type";
+  const [[dupName]] = await pool.query("SELECT code FROM business_types WHERE LOWER(name) = LOWER(?)", [name]);
+  if (dupName) throw badRequest({ name: "typeExists" });
+  let code = base;
+  for (let i = 2; ; i++) {
+    const [[t]] = await pool.query("SELECT code FROM business_types WHERE code = ?", [code]);
+    if (!t) break;
+    code = `${base}_${i}`;
+  }
+  const [[o]] = await pool.query("SELECT COALESCE(MAX(sort_order), 0) + 1 n FROM business_types");
+  await pool.query("INSERT INTO business_types (code, name, sort_order) VALUES (?, ?, ?)", [code, name, o.n]);
+  await adminAudit(pool, { adminId: req.admin.id, action: "admin.business_type_added", meta: { code, name }, ip: req.ip });
+  res.status(201).json({ code });
+}));
+
+router.patch("/business-types/:code", requireAdminPerm("businesses"), ah(async (req, res) => {
+  const [[t]] = await pool.query("SELECT code, name, is_active FROM business_types WHERE code = ?", [String(req.params.code || "")]);
+  if (!t) return res.status(404).json({ code: "notFound" });
+  const name = req.body?.name === undefined ? t.name : text(req.body.name, 80);
+  if (name.length < 2) throw badRequest({ name: "required" });
+  const [[dup]] = await pool.query("SELECT code FROM business_types WHERE LOWER(name) = LOWER(?) AND code <> ?", [name, t.code]);
+  if (dup) throw badRequest({ name: "typeExists" });
+  const active = typeof req.body?.isActive === "boolean" ? req.body.isActive : Boolean(t.is_active);
+  await pool.query("UPDATE business_types SET name = ?, is_active = ? WHERE code = ?", [name, active ? 1 : 0, t.code]);
+  await adminAudit(pool, { adminId: req.admin.id, action: "admin.business_type_changed", meta: { code: t.code, name, active }, ip: req.ip });
+  res.json({ code: "saved" });
 }));
 
 /* GET /api/admin/users?q=&status= — every business user (name, username, business, role, last sign-in) — no passwords */

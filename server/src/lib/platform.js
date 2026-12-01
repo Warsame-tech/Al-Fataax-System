@@ -16,17 +16,17 @@ import { conflict } from "./http.js";
  * support   Support Agent     — look around, answer support / messages, announcements, notes
  * The roles and their permissions are also written to platform_roles / platform_permissions (config/migrate.js). */
 export const ADMIN_ROLES = {
-  owner: ["view", "businesses", "provision", "support", "announcements", "reports", "security", "settings", "admins", "export", "hosting", "databases", "backups"],
-  admin: ["view", "businesses", "provision", "support", "announcements", "reports", "security", "settings", "hosting"],
+  owner: ["view", "businesses", "provision", "billing", "support", "announcements", "reports", "security", "settings", "admins", "export", "hosting", "databases", "backups"],
+  admin: ["view", "businesses", "provision", "billing", "support", "announcements", "reports", "security", "settings", "hosting"],
   technical: ["view", "provision", "hosting", "databases", "backups", "security", "reports"],
-  billing: ["view", "reports"],
+  billing: ["view", "billing", "reports"],
   support: ["view", "support", "announcements", "notes"]
 };
 export const ADMIN_ROLE_INFO = {
   owner: { name: "Super Admin", description: "Everything, including super admins, data export and databases" },
-  admin: { name: "Platform Manager", description: "Businesses, support, reports, settings and domains" },
+  admin: { name: "Platform Manager", description: "Businesses, payments, reports, settings and domains" },
   technical: { name: "Technical Admin", description: "Provisioning, hosting & domains, databases, migrations, backups and security" },
-  billing: { name: "Finance Admin", description: "Platform reports" },
+  billing: { name: "Finance Admin", description: "Business payments and reports" },
   support: { name: "Support Agent", description: "Support tickets, website messages, announcements and notes" }
 };
 export const adminCan = (admin, perm) => Boolean(ADMIN_ROLES[admin?.role]?.includes(perm) || (perm === "notes" && ADMIN_ROLES[admin?.role]?.includes("businesses")));

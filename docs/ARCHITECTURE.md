@@ -14,7 +14,7 @@
                     ┌────────────────────────────── central database (DB_NAME, "faatix_core") ──────────────────────────────┐
                     │ platform: businesses (registry: slug, status), business_types, business_domains, database_registry,       │
                     │           platform_admins (+ view platform_users), platform_roles, platform_permissions,                    │
-                    │           provisioning_jobs, backups, business_modules, support_*, announcements,                            │
+                    │           provisioning_jobs, backups, business_modules, business_payments, support_*, announcements,         │
                     │           contact_messages, blocked_ips, platform_settings (+ view system_settings), audit_logs              │
                     │ data of "shared" businesses (everything registered before the update, with business_id on every row)      │
                     └──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -67,9 +67,9 @@ switch only between those (enforced in `middleware/auth.js`). Owners always see 
 | Code | Name | Can |
 | --- | --- | --- |
 | owner | Super Admin | everything |
-| admin | Platform Manager | businesses, register, support, reports, settings, domains |
+| admin | Platform Manager | businesses, register, payments, support, reports, settings, domains |
 | technical | Technical Admin | register / retry setup, hosting & domains, databases, migrations, backups, security |
-| billing | Finance Admin | platform reports |
+| billing | Finance Admin | business payments, reports |
 | support | Support Agent | support, messages, announcements, notes |
 
 ## Backups
@@ -99,6 +99,18 @@ Faatix no longer has plans, subscriptions, subscription payments or trials (no s
 On start, every database that still has `plans`, `subscriptions`, `subscription_payments` or `trial_records`
 first saves all their rows to `BACKUP_DIR/removed-billing-<database>-<time>.jsonl` (one `{table,row}` per line),
 then drops those tables and the views `subscription_plans` and `platform_payments` (`dropRetired` in `server/src/config/migrate.js`).
+
+## Super admin menu, payments and business types
+
+* The sidebar is one list without sub-menus: Dashboard, Businesses, Register a business, Business types, Branches, Payments,
+  Hosting & domains, Databases, Users, Super admins, Activity log, Security, Settings, Export data (each shown only with its permission).
+  My account opens from the name in the top bar. Support, announcements, reports, backups and health have no menu item; their pages still open from links.
+* **Payments** (`business_payments`, central database, permission `billing`): the super admin records what a business paid Faatix
+  for a month (amount in USD, method, date paid, reference, note). The page shows every business for the chosen month, paid or not,
+  that month's payments and the last 12 months. The dashboard shows this month's total and how many active businesses have not paid.
+  Payments stay in the central database when a business moves to its own database.
+* **Business types** (`business_types`): add a type by name (its code is made from the name), rename an added type, stop / start offering
+  any type. Built-in types have their own screens in the business app; an added type uses the general screens.
 
 ## Moving a shared business into its own database
 

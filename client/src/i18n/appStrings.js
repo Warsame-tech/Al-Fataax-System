@@ -111,7 +111,7 @@ const en = {
     notPartial: "Only a partly received order can be closed.", notDraft: "This purchase is not a draft.", notReturnable: "Only received goods can be returned.",
     paidMoreThanTotal: "More has been paid ({paid}) than would be owed ({total}).", devicesSold: "Some devices from this purchase were already sold.",
     notReceivedYet: "Pay a purchase order after the goods are received.", notOrdered: "This purchase is not an open order.",
-    required: "This field is required.", expiryPast: "This date has already passed.", invalidAmount: "Enter a valid amount.", invalidEmail: "Enter a valid email address.",
+    required: "This field is required.", expiryPast: "This date has already passed.", invalidAmount: "Enter a valid amount.", typeExists: "A business type with this name already exists.", invalidEmail: "Enter a valid email address.",
     invalidPhone: "Enter a valid phone number.", duplicate: "This value is already used by another product.",
     forbidden: "You don't have permission for this.", exceedsBalance: "The amount is more than what is owed.",
     notEnough: "Amount received is less than the total.", tooLarge: "The discount is larger than the total.",
@@ -545,14 +545,27 @@ const en = {
       accountingType: "Accounting type", accountingHelp: { simple: "Simple: dashboard, income, expenses, cash & bank, customer and supplier debts, financial reports.", advanced: "Advanced: everything in Simple, plus the balance sheet, trial balance, general ledger and chart of accounts." } },
     settings: { backups: "Backups", daily: "Make a backup of every database once a day", keep: "Automatic backups kept per database" }
   },
+pay: {
+    title: "Payments", record: "Record a payment", month: "Month", forMonth: "For the month", amount: "Amount", method: "Paid by", paidOn: "Paid on",
+    reference: "Reference", notes: "Note", paid: "Paid", lastPaid: "Last payment", statusPaid: "Paid", statusUnpaid: "Not paid",
+    filter: { all: "All", unpaid: "Not paid", paid: "Paid" }, received: "Received for {month}", paymentsN: "{n} payments", paidBiz: "Businesses that paid",
+    ofN: "of {n} businesses", notPaid: "Not paid yet", businessesIn: "Businesses — {month}", paymentsIn: "Payments for {month}", byMonth: "Last 12 months",
+    bizN: "{n} businesses", none: "No payments yet.", deleteConfirm: "Delete the payment of {amount} from {name}?",
+    methods: { cash: "Cash", mobile_money: "Mobile money", bank: "Bank", other: "Other" }
+  },
+  types: {
+    add: "Add a business type", name: "Name", namePh: "e.g. Hardware store", help: "A new type is offered when registering a business. Its businesses use the general screens of the app.",
+    screens: "Screens", ownScreens: "Its own screens", generalScreens: "General screens", offered: "Offered", on: "On", off: "Off",
+    rename: "Rename", switchOff: "Stop offering", switchOn: "Offer again"
+  },
   adminDash: {
     greet: { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening" },
     needs: "{n} things need your attention today.", allGood: "Everything is running smoothly.",
     actions: { plan: "Give a plan", announce: "Announcement", tickets: "Answer tickets", reports: "Reports" },
-    kpi: { businesses: "Businesses", sales: "Sales", users: "Users" }, invoicesN: "{n} invoices", allBusinesses: "In every business", salesChart: "Sales per month",
+    kpi: { businesses: "Businesses", paidMonth: "Payments this month", sales: "Sales", users: "Users" }, paidOf: "{n} of {total} active businesses paid", invoicesN: "{n} invoices", allBusinesses: "In every business", salesChart: "Sales per month",
     activeOf: "{n} active", thisMonth: "{amount} received this month", vsLast: "vs last month", onTrial: "{n} on trial", docs: "{sales} sales · {invoices} invoices",
     attention: "Needs attention",
-    alerts: { overdue: "subscriptions unpaid", waitingTickets: "tickets waiting for an answer", newMessages: "new website messages", trialsEnding: "trials ending this week",
+    alerts: { notPaid: "active businesses have not paid this month", overdue: "subscriptions unpaid", waitingTickets: "tickets waiting for an answer", newMessages: "new website messages", trialsEnding: "trials ending this week",
       failedLogins: "failed sign-ins in 24 h", suspended: "businesses suspended" },
     revenue: "Revenue (12 months)", signups: "New businesses (12 months)", allTime: "all time", last30: "last 30 days", types: "Business types",
     recent: "Newest businesses", ending: "Trials ending soon", seeAll: "See all", days: "days", ok: "OK", down: "Down"
@@ -936,6 +949,8 @@ const en = {
     lastActivity: "Last activity", owner: "Owner", registered: "Registered", trial: "Trial", suspend: "Suspend", activate: "Activate",
     deactivate: "Deactivate", reasonRequired: "Give a reason (shown in the audit log).", usage: "Usage", activity: "Recent activity",
     privacy: "For privacy, admins see business summaries only — not individual financial records.", businessUser: "Business",
+    side: { dashboard: "Dashboard", businesses: "Businesses", register: "Register a business", types: "Business types", branches: "Branches", payments: "Payments",
+      hosting: "Hosting & domains", databases: "Databases", users: "Users", admins: "Super admins", activity: "Activity log", security: "Security", settings: "Settings", export: "Export data" },
     menu: {
       dashboard: "Dashboard", businesses: "Businesses", trials: "Trials", users: "Users", activity: "Activity & security", account: "My account",
       overview: "Overview", health: "System health", all: "All businesses", active: "Active", suspended: "Suspended", deactivated: "Deactivated", newest: "New (30 days)", types: "Business types",
@@ -1064,7 +1079,7 @@ const so = {
     notPartial: "Kaliya dalab qayb la helay ayaa la xiri karaa.", notDraft: "Iibsigan ma aha qabyo.", notReturnable: "Kaliya alaab la helay ayaa la celin karaa.",
     paidMoreThanTotal: "Lacag ka badan ({paid}) inta lagu yeelan lahaa ({total}) ayaa la bixiyay.", devicesSold: "Qalab ka mid ah iibsigan horay ayaa loo iibiyay.",
     notReceivedYet: "Bixi dalabka iibsiga kadib marka alaabta la helo.", notOrdered: "Iibsigan ma aha dalab furan.",
-    required: "Goobtan waa loo baahan yahay.", expiryPast: "Taariikhdani way dhaaftay.", invalidAmount: "Geli qaddar sax ah.", invalidEmail: "Geli iimayl sax ah.",
+    required: "Goobtan waa loo baahan yahay.", expiryPast: "Taariikhdani way dhaaftay.", invalidAmount: "Geli qaddar sax ah.", typeExists: "Nooc ganacsi oo magacan leh horay ayuu u jiray.", invalidEmail: "Geli iimayl sax ah.",
     invalidPhone: "Geli lambar taleefan oo sax ah.", duplicate: "Qiimahan waxaa isticmaalaya alaab kale.",
     forbidden: "Ogolaansho uma lihid tan.", exceedsBalance: "Qaddarku wuu ka badan yahay waxa lagu leeyahay.",
     notEnough: "Lacagta la helay way ka yar tahay wadarta.", tooLarge: "Dhimistu way ka weyn tahay wadarta.",
@@ -1498,14 +1513,27 @@ const so = {
       accountingType: "Nooca xisaabaadka", accountingHelp: { simple: "Fudud: guudmar, dakhli, kharash, caddaan & bangi, deynta macaamiisha iyo alaab-qeybiyeyaasha, warbixinnada maaliyadda.", advanced: "Horumarsan: wax kasta oo Fudud ah, oo lagu daray xaashida hadhaaga, hadhaaga tijaabada, buugga guud iyo jaantuska xisaabaadka." } },
     settings: { backups: "Nuqulada kaydka", daily: "Maalin kasta samee nuqul kayd kasta", keep: "Nuqulada tooska ah ee la hayo kayd kasta" }
   },
+pay: {
+    title: "Lacag-bixinta", record: "Diiwaangeli lacag-bixin", month: "Bisha", forMonth: "Bisha loo bixiyay", amount: "Qaddarka", method: "Lagu bixiyay", paidOn: "Taariikhda la bixiyay",
+    reference: "Tixraac", notes: "Qoraal", paid: "La bixiyay", lastPaid: "Lacagtii ugu dambaysay", statusPaid: "Wuu bixiyay", statusUnpaid: "Ma bixin",
+    filter: { all: "Dhammaan", unpaid: "Ma bixin", paid: "Wuu bixiyay" }, received: "Lacagta {month}", paymentsN: "{n} lacag-bixin", paidBiz: "Ganacsiyada bixiyay",
+    ofN: "{n} ganacsi dhexdood", notPaid: "Weli ma bixin", businessesIn: "Ganacsiyada — {month}", paymentsIn: "Lacag-bixinta {month}", byMonth: "12-kii bilood ee u dambeeyay",
+    bizN: "{n} ganacsi", none: "Weli lacag-bixin ma jirto.", deleteConfirm: "Ma tirtirtaa lacagta {amount} ee {name}?",
+    methods: { cash: "Kaash", mobile_money: "Lacag mobile", bank: "Bangi", other: "Kale" }
+  },
+  types: {
+    add: "Ku dar nooc ganacsi", name: "Magaca", namePh: "tusaale: Dukaanka qalabka", help: "Nooca cusub waxaa la bixiyaa marka ganacsi la diiwaangelinayo. Ganacsiyadiisu waxay isticmaalaan shaashadaha guud ee abka.",
+    screens: "Shaashadaha", ownScreens: "Shaashado u gaar ah", generalScreens: "Shaashadaha guud", offered: "La bixiyaa", on: "Haa", off: "Maya",
+    rename: "Magac beddel", switchOff: "Jooji bixinta", switchOn: "Mar kale bixi"
+  },
   adminDash: {
     greet: { morning: "Subax wanaagsan", afternoon: "Galab wanaagsan", evening: "Fiid wanaagsan" },
     needs: "{n} arrimood ayaa maanta u baahan fiiro.", allGood: "Wax walba si fiican ayay u socdaan.",
     actions: { plan: "Sii qorshe", announce: "Ogeysiis", tickets: "Ka jawaab codsiyada", reports: "Warbixinno" },
-    kpi: { businesses: "Ganacsiyada", sales: "Iibka", users: "Isticmaalayaasha" }, invoicesN: "{n} qaansheeg", allBusinesses: "Ganacsiyada oo dhan", salesChart: "Iibka bishii",
+    kpi: { businesses: "Ganacsiyada", paidMonth: "Lacagta bishan", sales: "Iibka", users: "Isticmaalayaasha" }, paidOf: "{n} ka mid ah {total} ganacsi oo firfircoon ayaa bixiyay", invoicesN: "{n} qaansheeg", allBusinesses: "Ganacsiyada oo dhan", salesChart: "Iibka bishii",
     activeOf: "{n} firfircoon", thisMonth: "{amount} ayaa bishan la helay", vsLast: "marka la barbardhigo bishii hore", onTrial: "{n} tijaabo ku jira", docs: "{sales} iib · {invoices} qaansheeg",
     attention: "U baahan fiiro",
-    alerts: { overdue: "rukummo aan la bixin", waitingTickets: "codsiyo sugaya jawaab", newMessages: "fariimo cusub oo bogga ah", trialsEnding: "tijaabooyin dhammaanaya toddobaadkan",
+    alerts: { notPaid: "ganacsiyo firfircoon oo aan bishan bixin", overdue: "rukummo aan la bixin", waitingTickets: "codsiyo sugaya jawaab", newMessages: "fariimo cusub oo bogga ah", trialsEnding: "tijaabooyin dhammaanaya toddobaadkan",
       failedLogins: "galitaanno khaldan 24 saac", suspended: "ganacsiyo la hakiyay" },
     revenue: "Dakhliga (12 bilood)", signups: "Ganacsiyo cusub (12 bilood)", allTime: "wakhti kasta", last30: "30-kii maalmood ee la soo dhaafay", types: "Noocyada ganacsiga",
     recent: "Ganacsiyada ugu cusub", ending: "Tijaabooyin dhow dhammaanaya", seeAll: "Dhammaan eeg", days: "maalmood", ok: "Wanaagsan", down: "Xiran"
@@ -1889,6 +1917,8 @@ const so = {
     lastActivity: "Dhaqdhaqaaqii ugu dambeeyay", owner: "Milkiile", registered: "La diiwaan geliyay", trial: "Tijaabo", suspend: "Hakii", activate: "Firfircooni",
     deactivate: "Xir", reasonRequired: "Qor sababta (waxay ka muuqan doontaa diiwaanka).", usage: "Isticmaalka", activity: "Dhaqdhaqaaqa dhowaa",
     privacy: "Asturnaanta awgeed, maamulayaashu waxay arkaan kaliya soo koobidda ganacsiga — ma aha diiwaannada maaliyadeed ee gaarka ah.", businessUser: "Ganacsi",
+    side: { dashboard: "Guddiga", businesses: "Ganacsiyada", register: "Diiwaangeli ganacsi", types: "Noocyada ganacsiga", branches: "Laamaha", payments: "Lacag-bixinta",
+      hosting: "Martigelinta & domain-yada", databases: "Kaydadka xogta", users: "Isticmaalayaasha", admins: "Super admin-yada", activity: "Diiwaanka dhaqdhaqaaqa", security: "Amniga", settings: "Dejinta", export: "Soo dhoofi xogta" },
     menu: {
       dashboard: "Guddiga", businesses: "Ganacsiyada", trials: "Tijaabooyinka", users: "Isticmaalayaasha", activity: "Dhaqdhaqaaqa & amniga", account: "Xisaabtayda",
       overview: "Guudmar", health: "Caafimaadka nidaamka", all: "Dhammaan ganacsiyada", active: "Firfircoon", suspended: "La hakiyay", deactivated: "La joojiyay", newest: "Cusub (30 maalmood)", types: "Noocyada ganacsiga",

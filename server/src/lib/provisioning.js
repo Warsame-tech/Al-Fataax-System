@@ -196,7 +196,7 @@ export async function runJob(jobId) {
  * gets its old status back and keeps working from the central database.
  * ===================================================================================================== */
 // platform tables: they stay in the central database and are never copied or removed
-const PLATFORM_TABLES = new Set(["business_notes", "contact_messages", "support_tickets", "support_messages",
+const PLATFORM_TABLES = new Set(["business_payments", "business_notes", "contact_messages", "support_tickets", "support_messages",
   "announcements", "blocked_ips", "platform_settings", "business_domains", "database_registry", "provisioning_jobs", "business_modules", "backups",
   "business_types", "platform_admins", "platform_roles", "platform_permissions", "app_migrations", "schema_versions", "businesses"]);
 // rows without a business_id: copied with their parent row

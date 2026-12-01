@@ -1,5 +1,5 @@
 import { pool, checkDatabase } from "../config/db.js";
-import { ah, id, text, optText, num, badRequest } from "../lib/http.js";
+import { ah, id, text, optText, num, round2, badRequest } from "../lib/http.js";
 import { requireAdminPerm, adminAudit, platformSettings, savePlatformSettings, forgetBlockedIps } from "../lib/platform.js";
 
 /*
@@ -34,7 +34,11 @@ export function platformRoutes(router) {
               (SELECT COUNT(*) FROM support_tickets WHERE status <> 'closed' AND last_reply_by = 'business') waitingTickets,
               (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') newMessages,
               (SELECT COUNT(*) FROM audit_logs WHERE action IN ('auth.login_failed', 'admin.login_failed') AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)) failedLogins,
-              (SELECT COUNT(*) FROM sales) sales, (SELECT COUNT(*) FROM invoices) invoices`);
+              (SELECT COUNT(*) FROM sales) sales, (SELECT COUNT(*) FROM invoices) invoices,
+              (SELECT COALESCE(SUM(amount), 0) FROM business_payments WHERE period_month = DATE_FORMAT(UTC_DATE(), '%Y-%m')) paidMonth,
+              (SELECT COUNT(DISTINCT business_id) FROM business_payments WHERE period_month = DATE_FORMAT(UTC_DATE(), '%Y-%m')) paidBusinesses,
+              (SELECT COUNT(*) FROM businesses b WHERE b.status = 'active'
+                 AND NOT EXISTS (SELECT 1 FROM business_payments p WHERE p.business_id = b.id AND p.period_month = DATE_FORMAT(UTC_DATE(), '%Y-%m'))) notPaid`);
     const [signups] = await pool.query("SELECT DATE_FORMAT(created_at, '%Y-%m') m, COUNT(*) n FROM businesses WHERE created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 12 MONTH) GROUP BY m");
     const [salesM] = await pool.query("SELECT DATE_FORMAT(sold_at, '%Y-%m') m, COUNT(*) n FROM sales WHERE sold_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 12 MONTH) GROUP BY m");
     const [types] = await pool.query("SELECT business_type type, COUNT(*) n FROM businesses GROUP BY business_type ORDER BY n DESC");
@@ -56,6 +60,61 @@ export function platformRoutes(router) {
       `SELECT (SELECT COUNT(*) FROM support_tickets WHERE status <> 'closed' AND last_reply_by = 'business') tickets,
               (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') messages`);
     res.json(Object.fromEntries(Object.entries(c).map(([k, v]) => [k, num(v)])));
+  }));
+
+  /* ===================== payments: what each business paid Faatix, month by month =====================
+   *   GET    /payments?month=YYYY-MM      every business with what it paid for that month, and the payments themselves
+   *   POST   /payments                    { businessId, month, amount, method, paidOn, reference, notes }
+   *   DELETE /payments/:id                a payment recorded by mistake */
+  const METHODS = ["cash", "mobile_money", "bank", "other"];
+  const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+  router.get("/payments", requireAdminPerm("billing"), ah(async (req, res) => {
+    const month = MONTH.test(req.query.month || "") ? req.query.month : new Date().toISOString().slice(0, 7);
+    const [biz] = await pool.query(
+      `SELECT b.id, b.name, b.owner_name, b.phone, b.status, b.logo_path, COALESCE(SUM(p.amount), 0) paid, COUNT(p.id) n, MAX(p.paid_on) last_paid
+         FROM businesses b LEFT JOIN business_payments p ON p.business_id = b.id AND p.period_month = ?
+        WHERE b.status NOT IN ('pending', 'provisioning') OR p.id IS NOT NULL
+        GROUP BY b.id ORDER BY (COUNT(p.id) > 0), b.name`, [month]);
+    const [rows] = await pool.query(
+      `SELECT p.*, b.name business, pa.username admin FROM business_payments p JOIN businesses b ON b.id = p.business_id
+         LEFT JOIN platform_admins pa ON pa.id = p.admin_id WHERE p.period_month = ? ORDER BY p.paid_on DESC, p.id DESC`, [month]);
+    const [months] = await pool.query(
+      "SELECT period_month m, SUM(amount) total, COUNT(DISTINCT business_id) n FROM business_payments GROUP BY period_month ORDER BY period_month DESC LIMIT 12");
+    res.json({
+      month,
+      businesses: biz.map((b) => ({ id: b.id, name: b.name, owner: b.owner_name, phone: b.phone, status: b.status, logoPath: b.logo_path, paid: round2(num(b.paid)), payments: num(b.n), lastPaid: b.last_paid })),
+      payments: rows.map((p) => ({ id: p.id, businessId: p.business_id, business: p.business, amount: num(p.amount), method: p.method, reference: p.reference, notes: p.notes,
+        paidOn: p.paid_on, admin: p.admin, createdAt: p.created_at })),
+      total: round2(rows.reduce((a, p) => a + num(p.amount), 0)),
+      months: months.map((x) => ({ month: x.m, total: round2(num(x.total)), businesses: num(x.n) }))
+    });
+  }));
+  router.post("/payments", requireAdminPerm("billing"), ah(async (req, res) => {
+    const b = req.body || {};
+    const d = { businessId: id(b.businessId), month: String(b.month || ""), amount: Number(b.amount), method: METHODS.includes(b.method) ? b.method : null,
+      paidOn: String(b.paidOn || "").slice(0, 10), reference: optText(b.reference, 80), notes: optText(b.notes, 255) };
+    const e = {};
+    if (!d.businessId) e.businessId = "required";
+    if (!MONTH.test(d.month)) e.month = "required";
+    if (!Number.isFinite(d.amount) || d.amount <= 0 || d.amount > 1e9) e.amount = "invalidAmount";
+    if (!d.method) e.method = "required";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.paidOn) || Number.isNaN(Date.parse(d.paidOn))) e.paidOn = "required";
+    if (d.businessId && !e.businessId) {
+      const [[x]] = await pool.query("SELECT id FROM businesses WHERE id = ?", [d.businessId]);
+      if (!x) e.businessId = "required";
+    }
+    if (Object.keys(e).length) throw badRequest(e);
+    const [r] = await pool.query("INSERT INTO business_payments (business_id, period_month, amount, method, reference, notes, paid_on, admin_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      [d.businessId, d.month, round2(d.amount), d.method, d.reference, d.notes, d.paidOn, req.admin.id]);
+    await adminAudit(pool, { adminId: req.admin.id, businessId: d.businessId, action: "admin.payment_recorded", meta: { month: d.month, amount: round2(d.amount), method: d.method }, ip: req.ip });
+    res.status(201).json({ id: r.insertId });
+  }));
+  router.delete("/payments/:id", requireAdminPerm("billing"), ah(async (req, res) => {
+    const [[p]] = await pool.query("SELECT * FROM business_payments WHERE id = ?", [id(req.params.id) || 0]);
+    if (!p) return res.status(404).json({ code: "notFound" });
+    await pool.query("DELETE FROM business_payments WHERE id = ?", [p.id]);
+    await adminAudit(pool, { adminId: req.admin.id, businessId: p.business_id, action: "admin.payment_deleted", meta: { month: p.period_month, amount: num(p.amount) }, ip: req.ip });
+    res.json({ code: "saved" });
   }));
 
   /* ===================== support: website messages ===================== */

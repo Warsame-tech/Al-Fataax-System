@@ -6,14 +6,13 @@ import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { apiRequest } from "../services/api.js";
 import { useApi, useSubmit, Field, FormError, Loading, EmptyState, StatusBadge, Modal, PasswordInput } from "../app/ui.jsx";
 import { date, fill } from "../app/format.js";
+import { useBusinessTypes } from "./useBusinessTypes.js";
 import { AreaChart, BarChart, Donut, paletteColor } from "./Charts.jsx";
 
 /*
  * Running the platform: announcements, reports, security, super admins, system settings, data export, my account.
  * Each page shows its actions only to roles that may use them (`can`, from GET /api/admin/me); the server checks too.
  */
-const TYPES = ["supermarket", "cosmetics", "fashion", "pharmacy", "electronics", "jewelry", "fabric", "restaurant", "cafe", "fast_food", "bakery", "juice_bar", "food_truck", "takeaway", "food_other"];
-const useTypeName = () => { const { t } = useLanguage(); return (x) => (t(`register.types.${x}`).startsWith("register.") ? x : t(`register.types.${x}`)); };
 /* "Shown once" box for new passwords */
 export function ShownOnce({ title, username, password, onClose }) {
   const { t } = useLanguage();
@@ -35,7 +34,8 @@ export function ShownOnce({ title, username, password, onClose }) {
 /* ===================== announcements ===================== */
 export function Announcements({ can }) {
   const { t, lang } = useLanguage();
-  const typeName = useTypeName();
+  const bt = useBusinessTypes();
+  const typeName = bt.name;
   const d = useApi("/api/admin/announcements");
   const [editing, setEditing] = useState(null);
   const del = async (a) => { if (window.confirm(fill(t("ui.platform.deleteConfirm"), { title: a.title }))) { await apiRequest(`/api/admin/announcements/${a.id}`, { method: "DELETE" }); d.reload(); } };
@@ -67,7 +67,9 @@ export function Announcements({ can }) {
 }
 function AnnouncementForm({ a, onClose, onDone }) {
   const { t } = useLanguage();
-  const typeName = useTypeName();
+  const bt = useBusinessTypes();
+  const typeName = bt.name;
+  const TYPES = bt.list.filter((x) => !x.unlisted).map((x) => x.type);
   const isNew = !a.id;
   const local = (v) => (v ? String(v).replace(" ", "T").slice(0, 16) : "");
   const [f, setF] = useState({ title: a.title || "", body: a.body || "", level: a.level || "info", audience: a.audience || "all", businessType: a.businessType || "", startsAt: local(a.startsAt), endsAt: local(a.endsAt), isActive: a.isActive !== false });
@@ -98,7 +100,8 @@ function AnnouncementForm({ a, onClose, onDone }) {
 /* ===================== platform reports ===================== */
 export function Reports() {
   const { t, lang } = useLanguage();
-  const typeName = useTypeName();
+  const bt = useBusinessTypes();
+  const typeName = bt.name;
   const [months, setMonths] = useState(12);
   const d = useApi(`/api/admin/reports?months=${months}`);
   if (!d.data) return <div className="page"><Loading /></div>;
@@ -294,7 +297,9 @@ export function SetPasswordModal({ who, rule = "admin", note, save, onClose, onD
 /* ===================== system settings and export ===================== */
 export function SettingsPage({ can }) {
   const { t } = useLanguage();
-  const typeName = useTypeName();
+  const bt = useBusinessTypes();
+  const typeName = bt.name;
+  const TYPES = bt.list.filter((x) => !x.unlisted).map((x) => x.type);
   const d = useApi("/api/admin/settings");
   const [f, setF] = useState(null);
   const [saved, setSaved] = useState(false);

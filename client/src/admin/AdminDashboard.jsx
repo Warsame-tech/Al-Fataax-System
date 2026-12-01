@@ -3,12 +3,13 @@ import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { fileUrl } from "../services/api.js";
 import { useApi, Loading, StatusBadge } from "../app/ui.jsx";
-import { date, fill } from "../app/format.js";
+import { date, fill, money } from "../app/format.js";
+import { useBusinessTypes } from "./useBusinessTypes.js";
 import { AreaChart, BarChart, Donut, Sparkline, paletteColor } from "./Charts.jsx";
 
 /*
  * Super admin overview (GET /api/admin/dashboard): a greeting with quick actions, the four numbers that matter
- * (businesses, sales, users) with their trend, what needs attention now, sales and sign-ups over 12 months,
+ * (businesses, payments this month, sales, users), what needs attention now, sales and sign-ups over 12 months,
  * business types, the newest businesses, and system health.
  */
 export default function AdminDashboard({ can }) {
@@ -18,16 +19,17 @@ export default function AdminDashboard({ can }) {
   const { counts: c, signups, sales, types, recent, health, admin } = d.data;
   const hour = new Date().getHours();
   const greet = t(`ui.adminDash.greet.${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}`);
-  const typeName = (x) => (t(`register.types.${x}`).startsWith("register.") ? x : t(`register.types.${x}`));
+  const typeName = useBusinessTypes().name;
+  const m = (v) => money(v, "USD", lang);
   // things waiting for the super admin, most urgent first; only the ones that need something
   const attention = [
-    { key: "waitingTickets", n: c.waitingTickets, icon: "message", tone: "orange", to: "/admin/tickets?status=waiting" },
-    { key: "newMessages", n: c.newMessages, icon: "mail", tone: "blue", to: "/admin/messages?status=new" },
+    can("billing") && { key: "notPaid", n: c.notPaid, icon: "credit-card", tone: "orange", to: "/admin/payments" },
     { key: "failedLogins", n: c.failedLogins, icon: "shield-check", tone: "red", to: "/admin/security" },
     { key: "suspended", n: c.suspended, icon: "lock", tone: "slate", to: "/admin/businesses?status=suspended" }
-  ].filter((x) => x.n > 0);
+  ].filter((x) => x && x.n > 0);
   const kpis = [
     { key: "businesses", icon: "briefcase", value: c.businesses, sub: fill(t("ui.adminDash.activeOf"), { n: c.active }), spark: signups, color: "var(--blue)", to: "/admin/businesses" },
+    { key: "paidMonth", icon: "wallet", value: m(c.paidMonth), sub: fill(t("ui.adminDash.paidOf"), { n: c.paidBusinesses, total: c.active }), color: "#1f9d61", to: can("billing") ? "/admin/payments" : "/admin" },
     { key: "sales", icon: "chart-line", value: c.sales, sub: fill(t("ui.adminDash.invoicesN"), { n: c.invoices }), spark: sales, color: "var(--orange)", to: can("reports") ? "/admin/reports" : "/admin" },
     { key: "users", icon: "users", value: c.users, sub: t("ui.adminDash.allBusinesses"), color: "#7c3aed", to: "/admin/users" }
   ];
@@ -41,9 +43,8 @@ export default function AdminDashboard({ can }) {
         </div>
         <div className="adash-hero__actions">
           {can("provision") && <Link className="adash-hero__btn" to="/admin/businesses/create"><Icon name="plus" /><span>{t("ui.admin.menu.register")}</span></Link>}
-          {can("announcements") && <Link className="adash-hero__btn" to="/admin/announcements"><Icon name="bell" /><span>{t("ui.adminDash.actions.announce")}</span></Link>}
-          {can("support") && <Link className="adash-hero__btn" to="/admin/tickets?status=waiting"><Icon name="message" /><span>{t("ui.adminDash.actions.tickets")}</span></Link>}
-          {can("reports") && <Link className="adash-hero__btn" to="/admin/reports"><Icon name="file-chart" /><span>{t("ui.adminDash.actions.reports")}</span></Link>}
+          {can("billing") && <Link className="adash-hero__btn" to="/admin/payments"><Icon name="credit-card" /><span>{t("ui.pay.record")}</span></Link>}
+          <Link className="adash-hero__btn" to="/admin/business-types"><Icon name="tag" /><span>{t("ui.admin.menu.types")}</span></Link>
         </div>
       </section>
 

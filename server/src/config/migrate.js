@@ -939,6 +939,11 @@ COLUMNS.push(
 // announcements, blocked IPs, platform settings (lib/platform.js, routes/admin.js, routes/platform.js)
 const T = (table, cols) => ({ table, ddl: `CREATE TABLE IF NOT EXISTS ${table} (${cols}) ENGINE=InnoDB` });
 TABLES.push(
+  // monthly payments a business made to Faatix, recorded by the super admin (Payments page)
+  T("business_payments", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id INT UNSIGNED NOT NULL, period_month CHAR(7) NOT NULL, amount DECIMAL(14,4) NOT NULL,
+    method VARCHAR(30) NOT NULL DEFAULT 'cash', reference VARCHAR(80) NULL, notes VARCHAR(255) NULL, paid_on DATE NOT NULL, admin_id INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_bpay_month (period_month, business_id), INDEX idx_bpay_business (business_id, period_month),
+    CONSTRAINT fk_bpay_business FOREIGN KEY (business_id) REFERENCES businesses(id)`),
   T("business_notes", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id INT UNSIGNED NOT NULL, admin_id INT UNSIGNED NULL, note TEXT NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_bnotes (business_id, created_at), CONSTRAINT fk_bnotes_business FOREIGN KEY (business_id) REFERENCES businesses(id)`),
   T("contact_messages", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, email VARCHAR(190) NULL, phone VARCHAR(40) NULL, message TEXT NOT NULL,
@@ -1033,7 +1038,7 @@ TABLES.push(
 );
 
 /* the schema version every database is brought to (database_registry.schema_version, schema_versions) */
-export const SCHEMA_VERSION = 20261130;
+export const SCHEMA_VERSION = 20261201;
 const VIEWS = {
   platform_users: "SELECT id, username, email, role, status, totp_enabled AS two_factor, last_login_at, created_at FROM platform_admins",
   platform_audit_logs: "SELECT * FROM audit_logs WHERE platform_admin_id IS NOT NULL",
