@@ -12,12 +12,22 @@ import { env } from "./env.js";
  *              database (faatix_<slug>_db) simply gets its own pool here.
  */
 export const corePool = mysql.createPool({
-  ...env.db,
+  ...(env.dbApp || env.db),   // the restricted application account when DB_APP_USER is set (lib/dbSecurity.js)
   waitForConnections: true,
   connectionLimit: 10,
   charset: "utf8mb4",
   dateStrings: true   // return DATE/DATETIME exactly as stored (no timezone shifts)
 });
+
+/*
+ * adminPool — the admin account on the central database: migrations, stored procedures and views, creating business
+ * databases and their accounts, moving a business. Never used to answer an ordinary request.
+ * (The same pool as corePool when there is only one account.)
+ */
+export const adminPool = env.dbApp
+  ? mysql.createPool({ ...env.db, waitForConnections: true, connectionLimit: 4, charset: "utf8mb4", dateStrings: true })
+  : corePool;
+export const accountsSplit = Boolean(env.dbApp);
 
 const tenantStore = new AsyncLocalStorage();
 /** The pool of the current request's business (or the core pool). */

@@ -6,6 +6,7 @@
  * The list is in the backups table. Restoring is a deliberate manual job (see docs/ARCHITECTURE.md).
  */
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import zlib from "node:zlib";
 import { once } from "node:events";
@@ -14,6 +15,19 @@ import { corePool } from "../config/db.js";
 import { env } from "../config/env.js";
 import { poolFor, registryOf } from "./tenancy.js";
 import { platformSettings } from "./platform.js";
+
+/*
+ * Encryption at rest: with BACKUP_KEY (64 hex characters) every backup file is AES-256-GCM encrypted:
+ *   "FXB1" | 12-byte IV | encrypted gzip | 16-byte authentication tag      (name ends in .jsonl.gz.enc)
+ * Decrypt for a restore: npm run backup:decrypt -- <file>   (server/src/scripts/decryptBackup.js, needs the same key).
+ */
+export function backupKey() {
+  const k = (process.env.BACKUP_KEY || "").trim();
+  if (!k) return null;
+  if (!/^[0-9a-fA-F]{64}$/.test(k)) throw new Error("BACKUP_KEY must be 64 hex characters (32 bytes).");
+  return Buffer.from(k, "hex");
+}
+export const BACKUP_MAGIC = Buffer.from("FXB1");
 
 export const BACKUP_DIR = path.resolve(env.backupDir || path.join(path.dirname(fileURLToPath(import.meta.url)), "../../backups"));
 const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "").replace("T", "-");
@@ -49,12 +63,20 @@ async function dump(db, out, filter) {
 /** Makes a backup; returns the backups row. */
 export async function makeBackup({ scope, businessId = null, adminId = null }) {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const name = scope === "core" ? `core-${stamp()}.jsonl.gz` : `business-${businessId}-${stamp()}.jsonl.gz`;
+  const key = backupKey();
+  const name = (scope === "core" ? `core-${stamp()}.jsonl.gz` : `business-${businessId}-${stamp()}.jsonl.gz`) + (key ? ".enc" : "");
   const file = path.join(BACKUP_DIR, name);
   const [ins] = await corePool.query("INSERT INTO backups (scope, business_id, file_name, status, admin_id) VALUES (?, ?, ?, 'running', ?)", [scope, businessId, name, adminId]);
   const gz = zlib.createGzip();
-  const fileStream = fs.createWriteStream(file, { mode: 0o600 });
-  gz.pipe(fileStream);
+  const fileStream = fs.createWriteStream(file, { mode: 0o600 });   // readable by the server's own OS user only
+  if (key) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    fileStream.write(Buffer.concat([BACKUP_MAGIC, iv]));
+    gz.pipe(cipher);
+    cipher.pipe(fileStream, { end: false });
+    cipher.on("end", () => fileStream.end(cipher.getAuthTag()));
+  } else gz.pipe(fileStream);
   try {
     gz.write(JSON.stringify({ faatixBackup: 1, scope, businessId, at: new Date().toISOString() }) + "\n");
     let res;
@@ -81,7 +103,7 @@ export async function makeBackup({ scope, businessId = null, adminId = null }) {
 
 export function backupPath(fileName) {
   const safe = path.basename(String(fileName || ""));
-  return /^[\w.-]+\.jsonl\.gz$/.test(safe) ? path.join(BACKUP_DIR, safe) : null;
+  return /^[\w.-]+\.jsonl\.gz(\.enc)?$/.test(safe) ? path.join(BACKUP_DIR, safe) : null;
 }
 
 /** Daily backups when switched on (System settings → Backups): the core and every own database, keeping the newest N. */

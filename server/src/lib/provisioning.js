@@ -14,7 +14,8 @@
  */
 import crypto from "node:crypto";
 import mysql from "mysql2/promise";
-import { corePool, runWithPool } from "../config/db.js";
+import { adminPool as corePool, runWithPool } from "../config/db.js";   // the ADMIN account: databases, accounts, moves
+import { securePerBusinessAccount } from "./dbSecurity.js";
 import { env } from "../config/env.js";
 import { migrate, SCHEMA_VERSION } from "../config/migrate.js";
 import { encryptSecret, forgetTenant, forgetSlugs, registryOf, mirrorToTenant } from "./tenancy.js";
@@ -46,6 +47,7 @@ export async function migrateBusinessDb(businessId) {
   try {
     await runWithPool({ pool: p, businessId, dedicated: true }, () => migrate({ db: { ...env.db, database: reg.db_name }, core: false }));
     await corePool.query("UPDATE database_registry SET schema_version = ?, last_migrated_at = UTC_TIMESTAMP(), last_error = NULL WHERE business_id = ?", [SCHEMA_VERSION, businessId]);
+    await securePerBusinessAccount(reg.db_name, reg.db_user);
     return { ok: true, version: SCHEMA_VERSION };
   } catch (err) {
     await corePool.query("UPDATE database_registry SET last_error = ? WHERE business_id = ?", [safeError(err), businessId]);
@@ -139,7 +141,7 @@ export async function runJob(jobId) {
           const host = env.tenantDbUserHost;
           await corePool.query("CREATE USER IF NOT EXISTS ?@? IDENTIFIED BY ?", [user, host, password]);
           await corePool.query("ALTER USER ?@? IDENTIFIED BY ?", [user, host, password]);   // a retry gets a fresh password
-          await corePool.query(`GRANT ALL PRIVILEGES ON ${q(dbName)}.* TO ?@?`, [user, host]);
+          // no rights yet: they are given table by table after the schema step (lib/dbSecurity.js — no DDL, no GRANT)
           await corePool.query("UPDATE database_registry SET db_user = ?, db_password_enc = ? WHERE business_id = ?", [user, encryptSecret(password), biz.id]);
         } else {
           await corePool.query("UPDATE database_registry SET db_user = NULL, db_password_enc = NULL WHERE business_id = ?", [biz.id]);
@@ -150,6 +152,8 @@ export async function runJob(jobId) {
           await runWithPool({ pool: p, businessId: biz.id, dedicated: true }, () => migrate({ db: { ...env.db, database: dbName }, core: false }));
         } finally { await p.end().catch(() => {}); }
         await corePool.query("UPDATE database_registry SET schema_version = ?, last_migrated_at = UTC_TIMESTAMP() WHERE business_id = ?", [SCHEMA_VERSION, biz.id]);
+        const [[acct]] = await corePool.query("SELECT db_user FROM database_registry WHERE business_id = ?", [biz.id]);
+        await securePerBusinessAccount(dbName, acct?.db_user);
       } else if (s.key === "data") {
         const p = mode === "dedicated" ? adminPoolFor(dbName) : corePool;
         const conn = await p.getConnection();
@@ -254,8 +258,7 @@ async function runMoveJob(job, steps) {
           const user = dbUserFor(biz.slug, bid);
           const password = crypto.randomBytes(24).toString("base64url");
           await conn.query("CREATE USER IF NOT EXISTS ?@? IDENTIFIED BY ?", [user, env.tenantDbUserHost, password]);
-          await conn.query("ALTER USER ?@? IDENTIFIED BY ?", [user, env.tenantDbUserHost, password]);
-          await conn.query(`GRANT ALL PRIVILEGES ON ${q(dbName)}.* TO ?@?`, [user, env.tenantDbUserHost]);
+          await conn.query("ALTER USER ?@? IDENTIFIED BY ?", [user, env.tenantDbUserHost, password]);   // rights after the schema step
           payload.db = { user, password: encryptSecret(password) };
         } else payload.db = { user: null, password: null };
         await corePool.query("UPDATE provisioning_jobs SET payload = ? WHERE id = ?", [JSON.stringify(payload), job.id]);
@@ -263,6 +266,7 @@ async function runMoveJob(job, steps) {
         const p = adminPoolFor(dbName);
         try { await runWithPool({ pool: p, businessId: bid, dedicated: true }, () => migrate({ db: { ...env.db, database: dbName }, core: false })); }
         finally { await p.end().catch(() => {}); }
+        await securePerBusinessAccount(dbName, payload.db?.user);
       } else if (s.key === "copy") {
         const tables = await tablesToMove(conn, coreDb);
         await conn.query("SET FOREIGN_KEY_CHECKS = 0");
@@ -297,6 +301,7 @@ async function runMoveJob(job, steps) {
         await mirrorToTenant(bid);
         // the old rows leave the central database (they are in the new database and in the backup)
         await conn.query("SET FOREIGN_KEY_CHECKS = 0");
+        await conn.query("SET @faatix_audit_maintenance = 1");
         await conn.beginTransaction();
         for (const t of [...(payload.tables || [])].sort((a, b) => Number(Boolean(CHILD_TABLES[b])) - Number(Boolean(CHILD_TABLES[a])))) {
           if (KEEP_IN_CORE.has(t)) continue;
@@ -311,6 +316,7 @@ async function runMoveJob(job, steps) {
         }
         await conn.commit();
         await conn.query("SET FOREIGN_KEY_CHECKS = 1");
+        await conn.query("SET @faatix_audit_maintenance = NULL");
       }
       await setStep(job.id, steps, s.key, "done");
     }
@@ -319,6 +325,7 @@ async function runMoveJob(job, steps) {
   } catch (err) {
     await conn.rollback().catch(() => {});
     await conn.query("SET FOREIGN_KEY_CHECKS = 1").catch(() => {});
+    await conn.query("SET @faatix_audit_maintenance = NULL").catch(() => {});
     // back to how it was: shared database, old status; the half-made copy is removed
     const [[reg]] = await corePool.query("SELECT mode FROM database_registry WHERE business_id = ?", [bid]);
     if (reg?.mode !== "dedicated") {

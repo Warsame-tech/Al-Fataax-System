@@ -1,8 +1,10 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import { pool } from "../config/db.js";
 import { mirrorToCore } from "../lib/tenancy.js";
-import { requireAuth, audit } from "../middleware/auth.js";
+import { requireAuth, audit, setSessionCookie } from "../middleware/auth.js";
+import { sp } from "../lib/procs.js";
 import { requirePerm, can } from "../lib/permissions.js";
 import { ah, id, text, optText, withTx, ensureOwned, badRequest, conflict, forbidden, num } from "../lib/http.js";
 import { BUSINESS_TYPES } from "./auth.js";
@@ -26,11 +28,10 @@ staffRouter.use(requireAuth, requirePerm("staff.manage"));
 
 staffRouter.get("/", ah(async (req, res) => {
   await ensureDefaultRoles(req.business.id);
+  // v_user_accounts: staff with role and branch, never the password hash (config/routines.js)
   const [rows] = await pool.query(
-    `SELECT u.id, u.full_name, u.username, u.email, u.phone, u.status, u.last_login_at, u.created_at, r.role, r.role_id, ro.name role_name
-       FROM users u JOIN business_user_roles r ON r.user_id = u.id AND r.business_id = u.business_id
-       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.business_id = u.business_id
-      WHERE u.business_id = ? ORDER BY r.role = 'owner' DESC, ro.name, u.full_name`, [req.business.id]);
+    `SELECT id, full_name, username, email, phone, status, last_login_at, created_at, role, role_id, role_name
+       FROM v_user_accounts WHERE business_id = ? ORDER BY role = 'owner' DESC, role_name, full_name`, [req.business.id]);
   res.json({ users: rows.map((u) => ({
     id: u.id, fullName: u.full_name, username: u.username, email: u.email, phone: u.phone, status: u.status,
     role: u.role === "owner" ? "owner" : "staff", roleId: u.role_id || null, roleName: u.role_name || null,
@@ -54,11 +55,9 @@ staffRouter.post("/", ah(async (req, res) => {
   const hash = await bcrypt.hash(d.password, 12);
   try {
     const newId = await withTx(async (conn) => {
-      const [u] = await conn.query("INSERT INTO users (business_id, full_name, username, email, phone, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
-        [req.business.id, d.fullName, d.username, d.email, d.phone, hash]);
-      await conn.query("INSERT INTO business_user_roles (business_id, user_id, role, role_id) VALUES (?, ?, 'staff', ?)", [req.business.id, u.insertId, role.id]);
-      await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "user.created", entity: "user", entityId: u.insertId, meta: { role: role.name }, ip: req.ip });
-      return u.insertId;
+      const u = await sp(conn, "sp_user_create", [req.business.id, d.fullName, d.username, d.email, d.phone, hash, "staff", role.id]);
+      await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "user.created", entity: "user", entityId: u.id, meta: { role: role.name }, ip: req.ip });
+      return u.id;
     });
     res.status(201).json({ id: newId });
   } catch (err) {
@@ -72,7 +71,7 @@ staffRouter.patch("/:id", ah(async (req, res) => {
   const bid = req.business.id;
   const userId = id(req.params.id);
   await withTx(async (conn) => {
-    const u = await ensureOwned(conn, "users", userId, bid, true);
+    const u = await ensureOwned(conn, "users", userId, bid);
     const [[r]] = await conn.query("SELECT role FROM business_user_roles WHERE user_id = ? AND business_id = ?", [u.id, bid]);
     if (u.id === req.user.id || r.role === "owner") throw forbidden();
     const b = req.body || {};
@@ -80,17 +79,17 @@ staffRouter.patch("/:id", ah(async (req, res) => {
     if (b.roleId !== undefined) {
       const role = await roleOf(conn, bid, id(b.roleId));
       if (!role) throw badRequest({ roleId: "required" });
-      await conn.query("UPDATE business_user_roles SET role = 'staff', role_id = ? WHERE user_id = ? AND business_id = ?", [role.id, u.id, bid]);
+      await sp(conn, "sp_user_set_role", [bid, u.id, role.id]);
       changes.role = role.name;
     }
     if (b.status !== undefined) {
       if (!["active", "disabled"].includes(b.status)) throw badRequest({ status: "required" });
-      await conn.query("UPDATE users SET status = ? WHERE id = ? AND business_id = ?", [b.status, u.id, bid]);
+      await sp(conn, "sp_user_set_status", [bid, u.id, b.status]);
       changes.status = b.status;
     }
     if (b.password !== undefined) {
       if (!strongPassword(b.password)) throw badRequest({ password: "weakPassword" });
-      await conn.query("UPDATE users SET password_hash = ? WHERE id = ? AND business_id = ?", [await bcrypt.hash(b.password, 12), u.id, bid]);
+      await sp(conn, "sp_user_set_password", [bid, u.id, await bcrypt.hash(b.password, 12), 1]);   // their open sessions end
       changes.password = "reset";
     }
     await audit(conn, { businessId: bid, userId: req.user.id, action: "user.updated", entity: "user", entityId: u.id, meta: changes, ip: req.ip });
@@ -133,8 +132,10 @@ settingsRouter.put("/business", requirePerm("business.edit"), imageUpload.single
   let logo = cur.logo_path;
   if (file) logo = await saveImage(pool, bid, file, "logo");
   else if (b.removeLogo === "true") logo = null;
-  await pool.query("UPDATE businesses SET name = ?, owner_name = ?, email = ?, phone = ?, business_type = ?, address = ?, logo_path = ? WHERE id = ?",
-    [d.name, d.ownerName, d.email, d.phone, d.type, d.address, logo, bid]);
+  await withTx(async (conn) => {
+    await sp(conn, "sp_business_update_profile", [bid, d.name, d.ownerName, d.email, d.phone, d.type, d.address]);
+    await sp(conn, "sp_business_set_logo", [bid, logo]);
+  });
   await mirrorToCore(bid);   // the central registry shows the same name / logo (super admin, branded sign-in)
   if (cur.logo_path && cur.logo_path !== logo) removeImage(cur.logo_path);
   await audit(null, { businessId: bid, userId: req.user.id, action: "business.updated", ip: req.ip });
@@ -176,16 +177,19 @@ profileRouter.put("/", ah(async (req, res) => {
   if (d.email && !EMAIL.test(d.email)) e.email = "invalidEmail";
   if (d.phone && !PHONE.test(d.phone)) e.phone = "invalidPhone";
   if (Object.keys(e).length) throw badRequest(e);
-  await pool.query("UPDATE users SET full_name = ?, email = ?, phone = ? WHERE id = ? AND business_id = ?", [d.fullName, d.email, d.phone, req.user.id, req.business.id]);
+  await sp(pool, "sp_user_update_profile", [req.business.id, req.user.id, d.fullName, d.email, d.phone]);
   res.json({ code: "saved" });
 }));
 
-profileRouter.put("/password", ah(async (req, res) => {
+const passwordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, handler: (req, res) => res.status(429).json({ code: "tooManyAttempts" }) });
+profileRouter.put("/password", passwordLimiter, ah(async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (!strongPassword(newPassword)) throw badRequest({ newPassword: "weakPassword" });
   const [[u]] = await pool.query("SELECT password_hash FROM users WHERE id = ? AND business_id = ?", [req.user.id, req.business.id]);
   if (!(await bcrypt.compare(String(currentPassword || ""), u.password_hash))) throw badRequest({ currentPassword: "wrongPassword" });
-  await pool.query("UPDATE users SET password_hash = ? WHERE id = ?", [await bcrypt.hash(newPassword, 12), req.user.id]);
+  // every other session of this user ends; this one gets a fresh session
+  await sp(pool, "sp_user_set_password", [req.business.id, req.user.id, await bcrypt.hash(newPassword, 12), 1]);
+  setSessionCookie(res, { uid: req.user.id, bid: req.business.id });
   await audit(null, { businessId: req.business.id, userId: req.user.id, action: "user.password_changed", ip: req.ip });
   res.json({ code: "saved" });
 }));

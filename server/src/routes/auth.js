@@ -6,6 +6,7 @@ import { accountingMode } from "./accounting.js";
 import { platformSettings } from "../lib/platform.js";
 import { env } from "../config/env.js";
 import { setSessionCookie, clearSessionCookie, requireAuth, audit } from "../middleware/auth.js";
+import { sp, procError } from "../lib/procs.js";
 import { imageUpload, imageType, saveImage } from "../lib/files.js";
 import { FOOD_BUSINESS_TYPES } from "../lib/businessProfiles.js";
 
@@ -65,22 +66,14 @@ router.post("/register", (req, res, next) => (process.env.ALLOW_SELF_SIGNUP === 
 
     // Everything below succeeds or fails together.
     await conn.beginTransaction();
-    const [biz] = await conn.query(
-      `INSERT INTO businesses (name, owner_name, email, phone, business_type, address, logo_path, terms_accepted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
-      [data.businessName, data.ownerName, data.email || null, data.phone, data.businessType, data.address || null, null]
-    );
-    const businessId = biz.insertId;
+    const biz = await sp(conn, "sp_business_create", [data.businessName, null, data.ownerName, data.email || null, data.phone, data.businessType, data.address || null, "active", null]);
+    const businessId = biz.id;
     if (file) {   // the logo is saved in the same transaction, so a failed sign-up leaves nothing behind
       const logoPath = await saveImage(conn, businessId, file, "logo");
-      await conn.query("UPDATE businesses SET logo_path = ? WHERE id = ?", [logoPath, businessId]);
+      await sp(conn, "sp_business_set_logo", [businessId, logoPath]);
     }
-    const [usr] = await conn.query(
-      "INSERT INTO users (business_id, full_name, username, email, phone, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
-      [businessId, data.ownerName, data.username, data.email || null, data.phone, passwordHash]
-    );
-    const userId = usr.insertId;
-    await conn.query("INSERT INTO business_user_roles (business_id, user_id, role) VALUES (?, ?, 'owner')", [businessId, userId]);
+    const usr = await sp(conn, "sp_user_create", [businessId, data.ownerName, data.username, data.email || null, data.phone, passwordHash, "owner", null]);
+    const userId = usr.id;
     await conn.query("INSERT INTO business_settings (business_id) VALUES (?)", [businessId]);
     await conn.query("INSERT INTO cash_accounts (business_id, name, is_default) VALUES (?, 'Main cash', 1), (?, 'Mobile money', 0)", [businessId, businessId]);
     await audit(conn, { businessId, userId, action: "business.registered", entity: "business", entityId: businessId, ip: req.ip });
@@ -90,8 +83,8 @@ router.post("/register", (req, res, next) => (process.env.ALLOW_SELF_SIGNUP === 
     res.status(201).json({ code: "registered" });
   } catch (err) {
     await conn.rollback().catch(() => {});
-    if (err.code === "ER_DUP_ENTRY") return res.status(409).json({ code: "validation", errors: { username: "usernameTaken" } });
-    next(err);
+    if (err.code === "ER_DUP_ENTRY" || err.errors?.username === "usernameTaken") return res.status(409).json({ code: "validation", errors: { username: "usernameTaken" } });
+    next(procError(err));
   } finally {
     conn.release();
   }
@@ -135,7 +128,7 @@ router.post("/sign-in", loginLimiter, async (req, res, next) => {
     if (["pending", "provisioning"].includes(status)) return res.status(403).json({ code: "businessNotReady" });
     if (status !== "active") return res.status(403).json({ code: "businessSuspended" });
 
-    await pool.query("UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?", [user.id]);
+    await sp(pool, "sp_user_touch_login", [user.business_id, user.id]);
     await audit(null, { businessId: user.business_id, userId: user.id, action: "auth.login", ip: req.ip });
     setSessionCookie(res, { uid: user.id, bid: user.business_id }); // fresh token = fresh session
     res.json({ code: "signedIn" });
@@ -168,7 +161,7 @@ router.patch("/language", requireAuth, async (req, res, next) => {
   try {
     const lang = req.body?.language;
     if (!["en", "so"].includes(lang)) return res.status(400).json({ code: "required" });
-    await pool.query("UPDATE users SET language = ? WHERE id = ? AND business_id = ?", [lang, req.user.id, req.business.id]);
+    await sp(pool, "sp_user_set_language", [req.business.id, req.user.id, lang]);
     res.json({ code: "saved" });
   } catch (err) {
     next(err);

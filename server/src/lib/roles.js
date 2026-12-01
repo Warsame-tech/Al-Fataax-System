@@ -4,6 +4,7 @@
  * existing staff with those old fixed roles are linked to them automatically.
  */
 import { pool } from "../config/db.js";
+import { sp } from "./procs.js";
 import { DEFAULT_ROLES, normalizePermissions } from "./permissions.js";
 
 export function parsePermissions(json) {
@@ -14,18 +15,9 @@ export function parsePermissions(json) {
 export async function ensureDefaultRoles(bid, db = pool) {
   const [[has]] = await db.query("SELECT COUNT(*) n FROM roles WHERE business_id = ?", [bid]);
   if (!has.n) {
-    for (const r of DEFAULT_ROLES) {
-      await db.query(
-        "INSERT IGNORE INTO roles (business_id, name, description, permissions, template_key) VALUES (?, ?, ?, ?, ?)",
-        [bid, r.name, r.description, JSON.stringify(r.permissions), r.key]
-      );
-    }
+    for (const r of DEFAULT_ROLES) await sp(db, "sp_role_create", [bid, r.name, r.description, JSON.stringify(r.permissions), r.key, 1]);
   }
-  await db.query(
-    `UPDATE business_user_roles bur JOIN roles ro ON ro.business_id = bur.business_id AND ro.template_key = bur.role
-        SET bur.role_id = ro.id
-      WHERE bur.business_id = ? AND bur.role_id IS NULL AND bur.role <> 'owner'`, [bid]
-  );
+  await sp(db, "sp_roles_link_templates", [bid]);
 }
 
 /** At server start: link every business's existing staff to roles. */

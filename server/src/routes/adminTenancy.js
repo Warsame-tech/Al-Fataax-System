@@ -26,10 +26,11 @@ import fs from "node:fs";
 import dns from "node:dns";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { corePool } from "../config/db.js";
+import { corePool, adminPool } from "../config/db.js";
 import { env } from "../config/env.js";
 import { SCHEMA_VERSION } from "../config/migrate.js";
 import { ah, id, text, optText, num, badRequest, conflict } from "../lib/http.js";
+import { sp } from "../lib/procs.js";
 import { requireAdminPerm, adminAudit, platformSettings, adminCan } from "../lib/platform.js";
 const ADMIN_LOGO = ["businesses", "provision"];
 import { withTenant, registryOf, forgetSlugs, mirrorToTenant, forgetTenant } from "../lib/tenancy.js";
@@ -80,8 +81,8 @@ export function tenancyRoutes(router) {
     };
     const e = {};
     if (d.name.length < 2) e.name = "required";
-    const sp = slugProblem(d.slug);
-    if (sp) e.slug = sp;
+    const slugErr = slugProblem(d.slug);
+    if (slugErr) e.slug = slugErr;
     const [[type]] = await db.query("SELECT code FROM business_types WHERE code = ? AND is_active = 1", [d.type]);
     if (!type) e.type = "required";
     if (!PHONE.test(d.phone)) e.phone = "invalidPhone";
@@ -93,7 +94,7 @@ export function tenancyRoutes(router) {
     if (!d.password) e.password = "required";
     else if (d.password.length < 8 || d.password.length > 200 || !/[A-Za-z]/.test(d.password) || !/[0-9]/.test(d.password)) e.password = "weakPassword";
     if (d.maxBranches !== null && (!Number.isInteger(d.maxBranches) || d.maxBranches < 1 || d.maxBranches > 500)) e.maxBranches = "invalidAmount";
-    if (!sp) { const [[t]] = await db.query("SELECT id FROM businesses WHERE slug = ?", [d.slug]); if (t) e.slug = "slugTaken"; }
+    if (!slugErr) { const [[t]] = await db.query("SELECT id FROM businesses WHERE slug = ?", [d.slug]); if (t) e.slug = "slugTaken"; }
     // shared businesses share the users table: usernames must be free there
     if (!e.username && d.dbMode === "shared") { const [[u]] = await db.query("SELECT id FROM users WHERE username = ?", [d.username]); if (u) e.username = "usernameTaken"; }
     if (Object.keys(e).length) throw badRequest(e);
@@ -106,10 +107,8 @@ export function tenancyRoutes(router) {
     let jobId;
     try {
       await conn.beginTransaction();
-      const [biz] = await conn.query(
-        `INSERT INTO businesses (name, slug, owner_name, email, phone, business_type, address, status, max_branches, terms_accepted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP())`, [d.name, d.slug, d.ownerName, d.email, d.phone, d.type, d.address, d.maxBranches]);
-      businessId = biz.insertId;
+      const biz = await sp(conn, "sp_business_create", [d.name, d.slug, d.ownerName, d.email, d.phone, d.type, d.address, "pending", d.maxBranches]);
+      businessId = biz.id;
       await conn.query("INSERT INTO database_registry (business_id, mode, db_name, status) VALUES (?, ?, ?, 'pending')",
         [businessId, d.dbMode, d.dbMode === "dedicated" ? dbNameFor(d.slug, businessId) : null]);
       const [j] = await conn.query("INSERT INTO provisioning_jobs (business_id, status, payload, admin_id) VALUES (?, 'pending', ?, ?)", [businessId, JSON.stringify({
@@ -118,7 +117,7 @@ export function tenancyRoutes(router) {
       await conn.commit();
     } catch (err) {
       await conn.rollback().catch(() => {});
-      if (err.code === "ER_DUP_ENTRY") throw badRequest({ slug: "slugTaken" });
+      if (err.code === "ER_DUP_ENTRY" || err.errors?.slug === "slugTaken") throw badRequest({ slug: "slugTaken" });
       throw err;
     } finally { conn.release(); }
     await adminAudit(db, { adminId: req.admin.id, businessId, action: "admin.business_registered", meta: { name: d.name, slug: d.slug, mode: d.dbMode }, ip: req.ip });
@@ -170,7 +169,7 @@ export function tenancyRoutes(router) {
     if (t) throw badRequest({ slug: "slugTaken" });
     const [[old]] = await db.query("SELECT slug FROM businesses WHERE id = ?", [bid]);
     if (!old) return res.status(404).json({ code: "notFound" });
-    await db.query("UPDATE businesses SET slug = ? WHERE id = ?", [slug, bid]);
+    await sp(db, "sp_business_set_slug", [bid, slug]);
     await mirrorToTenant(bid);
     forgetSlugs();
     await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.slug_changed", meta: { from: old.slug, to: slug }, ip: req.ip });
@@ -227,7 +226,8 @@ export function tenancyRoutes(router) {
     const [rows] = await db.query(
       `SELECT r.*, b.name, b.slug, b.status business_status FROM database_registry r JOIN businesses b ON b.id = r.business_id ORDER BY r.mode = 'dedicated' DESC, b.name LIMIT 2000`);
     const names = [...new Set([env.db.database, ...rows.filter((r) => r.mode === "dedicated" && r.db_name).map((r) => r.db_name)])];
-    const [sizes] = await db.query(
+    // sizes of every database: only the admin account can see the business databases (read-only metadata)
+    const [sizes] = await adminPool.query(
       `SELECT table_schema s, ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) mb, COUNT(*) tables FROM information_schema.tables WHERE table_schema IN (?) GROUP BY table_schema`, [names]);
     const size = Object.fromEntries(sizes.map((x) => [x.s, { mb: num(x.mb), tables: num(x.tables) }]));
     const [[coreVer]] = await db.query("SELECT MAX(version) v FROM schema_versions");
@@ -293,7 +293,7 @@ export function tenancyRoutes(router) {
     if (!b) return res.status(404).json({ code: "notFound" });
     if (!req.file || !imageType(req.file.buffer)) throw badRequest({ logo: "invalidLogo" });
     const logo = await saveImage(db, bid, req.file, "logo");   // central database: served as /files/<business>/<key>
-    await db.query("UPDATE businesses SET logo_path = ? WHERE id = ?", [logo, bid]);
+    await sp(db, "sp_business_set_logo", [bid, logo]);
     await mirrorToTenant(bid);
     forgetSlugs();
     if (b.logo_path && b.logo_path !== logo) removeImage(b.logo_path, db);
@@ -304,7 +304,7 @@ export function tenancyRoutes(router) {
     const bid = id(req.params.id) || 0;
     const [[b]] = await db.query("SELECT id, logo_path FROM businesses WHERE id = ?", [bid]);
     if (!b) return res.status(404).json({ code: "notFound" });
-    await db.query("UPDATE businesses SET logo_path = NULL WHERE id = ?", [bid]);
+    await sp(db, "sp_business_set_logo", [bid, null]);
     await mirrorToTenant(bid);
     forgetSlugs();
     await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.logo_removed", ip: req.ip });
@@ -414,8 +414,7 @@ export function tenancyRoutes(router) {
     const v = req.body?.maxBranches;
     const limit = v === null || v === "" || v === undefined ? null : Number(v);
     if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 500)) throw badRequest({ maxBranches: "invalidAmount" });
-    const [r] = await db.query("UPDATE businesses SET max_branches = ? WHERE id = ?", [limit, bid]);
-    if (!r.affectedRows) return res.status(404).json({ code: "notFound" });
+    await sp(db, "sp_business_set_branch_limit", [bid, limit]);   // 404 when there is no such business
     await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.branch_limit", meta: { maxBranches: limit }, ip: req.ip });
     res.json({ code: "saved" });
   }));

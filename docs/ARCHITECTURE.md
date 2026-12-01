@@ -28,6 +28,12 @@
 * Every database has `schema_versions`; the code's version is `SCHEMA_VERSION` in `server/src/config/migrate.js`.
   On start the server migrates the core, then every dedicated database. Super admin → Databases can run it again.
 
+## Security
+
+See **docs/SECURITY.md**: two database accounts (admin for migrations / provisioning, a restricted app account for requests),
+stored procedures for the identity and access tables (server/src/config/routines.js), an append-only audit log, secure views,
+session, header, rate-limit and backup-encryption settings, the test results and the remaining risks.
+
 ## How a request finds its database
 
 `server/src/config/db.js` exports `pool`, a stand-in that forwards each call to the current request's database

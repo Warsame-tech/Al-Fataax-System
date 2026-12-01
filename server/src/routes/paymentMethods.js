@@ -37,7 +37,7 @@ export async function ensureDefaultMethods(bid) {
   const [[has]] = await pool.query("SELECT COUNT(*) n FROM payment_methods WHERE business_id = ?", [bid]);
   if (has.n) return;
   await withTx(async (conn) => {
-    await conn.query("SELECT id FROM businesses WHERE id = ? FOR UPDATE", [bid]); // one seeding at a time
+    await conn.query("SELECT business_id FROM business_settings WHERE business_id = ? FOR UPDATE", [bid]); // one seeding at a time
     const [[again]] = await conn.query("SELECT COUNT(*) n FROM payment_methods WHERE business_id = ?", [bid]);
     if (again.n) return;
     let order = 0;

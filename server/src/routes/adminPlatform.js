@@ -1,5 +1,6 @@
 import { pool, checkDatabase } from "../config/db.js";
 import { ah, id, text, optText, num, round2, badRequest } from "../lib/http.js";
+import { sp } from "../lib/procs.js";
 import { requireAdminPerm, adminAudit, platformSettings, savePlatformSettings, forgetBlockedIps } from "../lib/platform.js";
 
 /*
@@ -79,7 +80,7 @@ export function platformRoutes(router) {
       `SELECT p.*, b.name business, pa.username admin FROM business_payments p JOIN businesses b ON b.id = p.business_id
          LEFT JOIN platform_admins pa ON pa.id = p.admin_id WHERE p.period_month = ? ORDER BY p.paid_on DESC, p.id DESC`, [month]);
     const [months] = await pool.query(
-      "SELECT period_month m, SUM(amount) total, COUNT(DISTINCT business_id) n FROM business_payments GROUP BY period_month ORDER BY period_month DESC LIMIT 12");
+      "SELECT period_month m, SUM(total) total, COUNT(*) n FROM v_business_payment_months GROUP BY period_month ORDER BY period_month DESC LIMIT 12");
     res.json({
       month,
       businesses: biz.map((b) => ({ id: b.id, name: b.name, owner: b.owner_name, phone: b.phone, status: b.status, logoPath: b.logo_path, paid: round2(num(b.paid)), payments: num(b.n), lastPaid: b.last_paid })),
@@ -104,15 +105,14 @@ export function platformRoutes(router) {
       if (!x) e.businessId = "required";
     }
     if (Object.keys(e).length) throw badRequest(e);
-    const [r] = await pool.query("INSERT INTO business_payments (business_id, period_month, amount, method, reference, notes, paid_on, admin_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [d.businessId, d.month, round2(d.amount), d.method, d.reference, d.notes, d.paidOn, req.admin.id]);
+    const r = await sp(pool, "sp_payment_create", [d.businessId, d.month, round2(d.amount), d.method, d.reference, d.notes, d.paidOn, req.admin.id]);
     await adminAudit(pool, { adminId: req.admin.id, businessId: d.businessId, action: "admin.payment_recorded", meta: { month: d.month, amount: round2(d.amount), method: d.method }, ip: req.ip });
-    res.status(201).json({ id: r.insertId });
+    res.status(201).json({ id: r.id });
   }));
   router.delete("/payments/:id", requireAdminPerm("billing"), ah(async (req, res) => {
     const [[p]] = await pool.query("SELECT * FROM business_payments WHERE id = ?", [id(req.params.id) || 0]);
     if (!p) return res.status(404).json({ code: "notFound" });
-    await pool.query("DELETE FROM business_payments WHERE id = ?", [p.id]);
+    await sp(pool, "sp_payment_delete", [p.id]);
     await adminAudit(pool, { adminId: req.admin.id, businessId: p.business_id, action: "admin.payment_deleted", meta: { month: p.period_month, amount: num(p.amount) }, ip: req.ip });
     res.json({ code: "saved" });
   }));

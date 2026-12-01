@@ -16,6 +16,7 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import mysql from "mysql2/promise";
 import { corePool, runWithPool } from "../config/db.js";
+import { sp } from "./procs.js";
 import { env } from "../config/env.js";
 
 /* ---------- secrets ---------- */
@@ -63,7 +64,7 @@ export async function registryOf(businessId) {
 export function connectionOf(reg) {
   return {
     host: reg.db_host || env.db.host, port: Number(reg.db_port) || env.db.port, database: reg.db_name,
-    user: reg.db_user || env.db.user, password: reg.db_password_enc ? decryptSecret(reg.db_password_enc) : env.db.password
+    user: reg.db_user || (env.dbApp || env.db).user, password: reg.db_password_enc ? decryptSecret(reg.db_password_enc) : (env.dbApp || env.db).password
   };
 }
 
@@ -104,7 +105,10 @@ export async function mirrorToCore(businessId) {
   const p = await poolFor(businessId);
   if (p === corePool) return;
   const [[b]] = await p.query(`SELECT ${MIRRORED.join(", ")} FROM businesses WHERE id = ?`, [businessId]);
-  if (b) await corePool.query(`UPDATE businesses SET ${MIRRORED.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, [...MIRRORED.map((c) => b[c]), businessId]);
+  if (b) {
+    await sp(corePool, "sp_business_update_profile", [businessId, b.name, b.owner_name, b.email, b.phone, b.business_type, b.address]);
+    await sp(corePool, "sp_business_set_logo", [businessId, b.logo_path]);
+  }
   slugCache.clear();
 }
 /** After a super admin edits the business in the central registry: copy it to the business's own database. */
@@ -112,7 +116,7 @@ export async function mirrorToTenant(businessId) {
   const p = await poolFor(businessId);
   if (p === corePool) return;
   const [[b]] = await corePool.query(`SELECT ${MIRRORED.join(", ")}, status, slug FROM businesses WHERE id = ?`, [businessId]);
-  if (b) await p.query(`UPDATE businesses SET ${MIRRORED.map((c) => `${c} = ?`).join(", ")}, status = ?, slug = ? WHERE id = ?`, [...MIRRORED.map((c) => b[c]), b.status, b.slug, businessId]);
+  if (b) await sp(p, "sp_business_sync", [businessId, b.name, b.owner_name, b.email, b.phone, b.business_type, b.address, b.logo_path, b.status, b.slug]);
 }
 
 /* ---------- which business does this request belong to? ---------- */

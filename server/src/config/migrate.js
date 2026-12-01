@@ -14,6 +14,7 @@ import { linkAllBusinesses } from "../lib/roles.js";
 import { DATA_STEPS } from "./dataMigrations.js";
 import { ADMIN_ROLES, ADMIN_ROLE_INFO } from "../lib/platform.js";
 import { slugify, freeSlug } from "../lib/slugs.js";
+import { routinesFor } from "./routines.js";
 
 /* Brand-new database (e.g. a fresh Railway MySQL, or a new business database): create every table from schema.sql. */
 async function createSchemaIfEmpty(dbConf = env.db) {
@@ -940,6 +941,9 @@ COLUMNS.push(
 const T = (table, cols) => ({ table, ddl: `CREATE TABLE IF NOT EXISTS ${table} (${cols}) ENGINE=InnoDB` });
 TABLES.push(
   // monthly payments a business made to Faatix, recorded by the super admin (Payments page)
+  // which version of each stored procedure / trigger / view is installed (config/routines.js)
+  T("schema_routines", `kind VARCHAR(10) NOT NULL, name VARCHAR(64) NOT NULL, checksum CHAR(40) NOT NULL, installed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (kind, name)`),
   T("business_payments", `id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id INT UNSIGNED NOT NULL, period_month CHAR(7) NOT NULL, amount DECIMAL(14,4) NOT NULL,
     method VARCHAR(30) NOT NULL DEFAULT 'cash', reference VARCHAR(80) NULL, notes VARCHAR(255) NULL, paid_on DATE NOT NULL, admin_id INT UNSIGNED NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_bpay_month (period_month, business_id), INDEX idx_bpay_business (business_id, period_month),
@@ -1038,7 +1042,13 @@ TABLES.push(
 );
 
 /* the schema version every database is brought to (database_registry.schema_version, schema_versions) */
-export const SCHEMA_VERSION = 20261201;
+// sessions end when a password is changed / reset (middleware/auth.js, routes/admin.js)
+COLUMNS.push(
+  { table: "users", column: "sessions_valid_after", ddl: "ALTER TABLE users ADD COLUMN sessions_valid_after DATETIME NULL" },
+  { table: "platform_admins", column: "sessions_valid_after", ddl: "ALTER TABLE platform_admins ADD COLUMN sessions_valid_after DATETIME NULL" }
+);
+
+export const SCHEMA_VERSION = 20261202;
 const VIEWS = {
   platform_users: "SELECT id, username, email, role, status, totp_enabled AS two_factor, last_login_at, created_at FROM platform_admins",
   platform_audit_logs: "SELECT * FROM audit_logs WHERE platform_admin_id IS NOT NULL",
@@ -1165,6 +1175,7 @@ export async function migrate(opts = {}) {
     await pool.query("INSERT INTO app_migrations (name) VALUES (?)", [step.name]);
     console.log(`Database upgraded: ${step.name}`);
   }
+  await installRoutines(core);
   await pool.query("INSERT IGNORE INTO schema_versions (version) VALUES (?)", [SCHEMA_VERSION]);
 }
 
@@ -1199,6 +1210,35 @@ async function dropRetired() {
   }
   for (const t of present) await pool.query(`DROP TABLE \`${t}\``);
   console.log(`Database upgraded: removed ${present.join(", ")}`);
+}
+
+/*
+ * Stored procedures, triggers and views (config/routines.js): (re)created when their text changed or they are missing.
+ * Runs with the admin account, which becomes their DEFINER — the app account only gets EXECUTE / SELECT on them.
+ */
+const EXISTS_SQL = {
+  PROCEDURE: "SELECT 1 x FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_TYPE = 'PROCEDURE' AND ROUTINE_NAME = ?",
+  TRIGGER: "SELECT 1 x FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = ?",
+  VIEW: "SELECT 1 x FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?"
+};
+async function installRoutines(core) {
+  let made = 0;
+  for (const r of routinesFor({ core })) {
+    const [[have]] = await pool.query("SELECT checksum FROM schema_routines WHERE kind = ? AND name = ?", [r.kind, r.name]);
+    const [[exists]] = await pool.query(EXISTS_SQL[r.kind], [r.name]);
+    if (exists && have?.checksum === r.checksum) continue;
+    try {
+      if (r.kind === "PROCEDURE") await pool.query(`DROP PROCEDURE IF EXISTS \`${r.name}\``);
+      if (r.kind === "TRIGGER") await pool.query(`DROP TRIGGER IF EXISTS \`${r.name}\``);
+      await pool.query(r.sql);
+      await pool.query("INSERT INTO schema_routines (kind, name, checksum) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE checksum = VALUES(checksum), installed_at = CURRENT_TIMESTAMP",
+        [r.kind, r.name, r.checksum]);
+      made++;
+    } catch (err) {
+      console.error(`Database security: ${r.kind.toLowerCase()} ${r.name} could not be created:`, err.sqlMessage || err.code || err.message);
+    }
+  }
+  if (made) console.log(`Database upgraded: ${made} stored procedures / triggers / views installed`);
 }
 
 /* Central database only: compatibility views, business types, platform roles, registry rows and slugs of existing businesses. */

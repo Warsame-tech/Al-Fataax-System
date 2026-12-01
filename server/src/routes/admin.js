@@ -6,6 +6,7 @@ import { pool, checkDatabase } from "../config/db.js";
 import { env } from "../config/env.js";
 import { audit } from "../middleware/auth.js";
 import { ah, id, text, optText, num, badRequest, conflict } from "../lib/http.js";
+import { sp } from "../lib/procs.js";
 import { ADMIN_ROLES, adminCan, requireAdminPerm, adminAudit, totpValid, newTotpSecret, totpUrl } from "../lib/platform.js";
 import { platformRoutes } from "./adminPlatform.js";
 import { withTenant, forEachDatabase, registryOf, mirrorToTenant } from "../lib/tenancy.js";
@@ -38,12 +39,17 @@ router.post("/sign-in", limiter, ah(async (req, res) => {
     if (!req.body?.code) return res.status(401).json({ code: "twoFactorRequired" });
     if (!totpValid(a.totp_secret, req.body.code)) return res.status(401).json({ code: "twoFactorWrong" });
   }
-  await pool.query("UPDATE platform_admins SET last_login_at = UTC_TIMESTAMP() WHERE id = ?", [a.id]);
+  await sp(pool, "sp_admin_touch_login", [a.id]);
   await pool.query("INSERT INTO audit_logs (platform_admin_id, action, ip) VALUES (?, 'admin.login', ?)", [a.id, req.ip]);
-  const token = jwt.sign({ aid: a.id, scope: "platform" }, env.jwtSecret, { expiresIn: "8h" });
-  res.cookie(ADMIN_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: env.isProd, maxAge: 8 * 3600 * 1000, path: "/" });
+  setAdminCookie(res, a.id);
   res.json({ code: "signedIn" });
 }));
+
+/* the super admin session: 8 hours, its own cookie, scope "platform" (a business session can never be used here) */
+function setAdminCookie(res, adminId) {
+  const token = jwt.sign({ aid: adminId, scope: "platform" }, env.jwtSecret, { expiresIn: "8h" });
+  res.cookie(ADMIN_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: env.isProd, maxAge: 8 * 3600 * 1000, path: "/" });
+}
 
 router.post("/sign-out", (req, res) => { res.clearCookie(ADMIN_COOKIE, { path: "/" }); res.json({ code: "signedOut" }); });
 
@@ -52,8 +58,11 @@ router.use(ah(async (req, res, next) => {
   try {
     const p = jwt.verify(req.cookies?.[ADMIN_COOKIE] || "", env.jwtSecret);
     if (p.scope !== "platform") throw new Error();
-    const [[a]] = await pool.query("SELECT id, username, email, status, role, totp_enabled FROM platform_admins WHERE id = ?", [p.aid]);
+    const [[a]] = await pool.query("SELECT id, username, email, status, role, totp_enabled, sessions_valid_after FROM platform_admins WHERE id = ?", [p.aid]);
     if (!a || a.status !== "active") throw new Error();
+    // the password was changed / reset, or the role / status changed, after this session started: sign in again
+    if (a.sessions_valid_after && p.iat * 1000 < new Date(`${String(a.sessions_valid_after).replace(" ", "T")}Z`).getTime()) throw new Error();
+    delete a.sessions_valid_after;
     req.admin = a;
     next();
   } catch {
@@ -169,8 +178,7 @@ router.patch("/businesses/:id", requireAdminPerm("businesses"), ah(async (req, r
   if (status !== "active" && !reason) throw badRequest({ reason: "required" });
   const r0 = await registryOf(bid || 0);
   if (status === "active" && r0 && r0.status !== "ready") throw conflict("notProvisioned");
-  const [r] = await pool.query("UPDATE businesses SET status = ? WHERE id = ?", [status, bid || 0]);
-  if (!r.affectedRows) return res.status(404).json({ code: "notFound" });
+  await sp(pool, "sp_business_set_status", [bid || 0, status]);   // 404 when there is no such business
   await mirrorToTenant(bid);
   await pool.query("INSERT INTO audit_logs (platform_admin_id, business_id, action, meta, ip) VALUES (?, ?, 'admin.business_status', ?, ?)",
     [req.admin.id, bid, JSON.stringify({ status, reason }), req.ip]);
@@ -198,7 +206,7 @@ router.put("/businesses/:id", requireAdminPerm("businesses"), ah(async (req, res
   if (Object.keys(e).length) throw badRequest(e);
   const [[old]] = await pool.query("SELECT name, owner_name, phone, email, address, business_type FROM businesses WHERE id = ?", [bid || 0]);
   if (!old) return res.status(404).json({ code: "notFound" });
-  await pool.query("UPDATE businesses SET name = ?, owner_name = ?, phone = ?, email = ?, address = ?, business_type = ? WHERE id = ?", [d.name, d.owner, d.phone, d.email, d.address, d.type, bid]);
+  await sp(pool, "sp_business_update_profile", [bid, d.name, d.owner, d.email, d.phone, d.type, d.address]);
   await mirrorToTenant(bid);
   await adminAudit(pool, { adminId: req.admin.id, businessId: bid, action: "admin.business_edited", meta: { before: old, after: d }, ip: req.ip });
   res.json({ code: "saved" });
@@ -214,7 +222,7 @@ router.post("/businesses/:id/reset-owner-password", requireAdminPerm("businesses
   const hash = await bcrypt.hash(password, 12);
   const o = await withTenant(bid || 0, async (tp) => {
     const [[u]] = await tp.query("SELECT u.id, u.username FROM users u JOIN business_user_roles r ON r.user_id = u.id AND r.role = 'owner' WHERE u.business_id = ? LIMIT 1", [bid || 0]);
-    if (u) await tp.query("UPDATE users SET password_hash = ? WHERE id = ?", [hash, u.id]);
+    if (u) await sp(tp, "sp_user_set_password", [bid, u.id, hash, 1]);   // the owner's open sessions end
     return u;
   });
   if (!o) return res.status(404).json({ code: "notFound" });
@@ -225,8 +233,7 @@ router.post("/businesses/:id/reset-owner-password", requireAdminPerm("businesses
 /* POST /api/admin/businesses/:id/sign-out-all — every user of the business is signed out now */
 router.post("/businesses/:id/sign-out-all", requireAdminPerm("security"), ah(async (req, res) => {
   const bid = id(req.params.id);
-  const [r] = await pool.query("UPDATE businesses SET sessions_valid_after = UTC_TIMESTAMP() WHERE id = ?", [bid || 0]);
-  if (!r.affectedRows) return res.status(404).json({ code: "notFound" });
+  await sp(pool, "sp_business_sign_out_all", [bid || 0]);
   await adminAudit(pool, { adminId: req.admin.id, businessId: bid, action: "admin.signed_out_all", ip: req.ip });
   res.json({ code: "saved" });
 }));
@@ -318,7 +325,7 @@ router.get("/users", ah(async (req, res) => {
 
 /* GET /api/admin/admins — the platform's super admins */
 router.get("/admins", ah(async (req, res) => {
-  const [rows] = await pool.query("SELECT id, username, email, role, status, totp_enabled, last_login_at, created_at FROM platform_admins ORDER BY id");
+  const [rows] = await pool.query("SELECT id, username, email, role, status, totp_enabled, last_login_at, created_at FROM v_platform_admins ORDER BY id");
   res.json({ roles: Object.keys(ADMIN_ROLES), admins: rows.map((a) => ({ id: a.id, username: a.username, email: a.email, role: a.role, status: a.status, twoFactor: Boolean(a.totp_enabled),
     lastLoginAt: a.last_login_at, createdAt: a.created_at, me: a.id === req.admin.id })) });
 }));
@@ -339,9 +346,9 @@ router.post("/admins", requireAdminPerm("admins"), ah(async (req, res) => {
   if (Object.keys(e).length) throw badRequest(e);
   const [[taken]] = await pool.query("SELECT id FROM platform_admins WHERE username = ? OR (email IS NOT NULL AND email = ?)", [username, email || ""]);
   if (taken) throw badRequest({ username: "usernameTaken" });
-  const [r] = await pool.query("INSERT INTO platform_admins (username, email, role, password_hash) VALUES (?, ?, ?, ?)", [username, email, role, await bcrypt.hash(password, 12)]);
-  await adminAudit(pool, { adminId: req.admin.id, action: "admin.admin_created", entity: "platform_admin", entityId: r.insertId, meta: { username, role }, ip: req.ip });
-  res.status(201).json({ id: r.insertId, username });   // the password is the one the super admin typed: never sent back
+  const r = await sp(pool, "sp_admin_create", [username, email, role, await bcrypt.hash(password, 12)]);
+  await adminAudit(pool, { adminId: req.admin.id, action: "admin.admin_created", entity: "platform_admin", entityId: r.id, meta: { username, role }, ip: req.ip });
+  res.status(201).json({ id: r.id, username });   // the password is the one the super admin typed: never sent back
 }));
 router.patch("/admins/:id", requireAdminPerm("admins"), ah(async (req, res) => {
   const aid = id(req.params.id);
@@ -352,7 +359,7 @@ router.patch("/admins/:id", requireAdminPerm("admins"), ah(async (req, res) => {
   if (!ADMIN_ROLES[role] || !["active", "disabled"].includes(status)) throw badRequest({ role: "required" });
   if (a.id === req.admin.id && (role !== a.role || status !== "active")) throw conflict("notYourself");   // no locking yourself out
   if (a.role === "owner" && a.status === "active" && (role !== "owner" || status !== "active") && (await activeOwners()) <= 1) throw conflict("lastOwner");
-  await pool.query("UPDATE platform_admins SET role = ?, status = ? WHERE id = ?", [role, status, a.id]);
+  await sp(pool, "sp_admin_update", [a.id, role, status]);   // the last active Super Admin is protected here too
   await adminAudit(pool, { adminId: req.admin.id, action: "admin.admin_changed", entity: "platform_admin", entityId: a.id, meta: { role, status }, ip: req.ip });
   res.json({ code: "saved" });
 }));
@@ -364,7 +371,7 @@ router.post("/admins/:id/reset-password", requireAdminPerm("admins"), ah(async (
   if (!password) throw badRequest({ password: "required" });
   if (!adminPasswordOk(password)) throw badRequest({ password: "adminPasswordWeak" });
   // a reset also turns two-step sign-in off, so a lost phone can be recovered
-  await pool.query("UPDATE platform_admins SET password_hash = ?, totp_enabled = 0, totp_secret = NULL WHERE id = ?", [await bcrypt.hash(password, 12), a.id]);
+  await sp(pool, "sp_admin_set_password", [a.id, await bcrypt.hash(password, 12), 1, 1]);   // two-step off, signed out everywhere
   await adminAudit(pool, { adminId: req.admin.id, action: "admin.admin_password_reset", entity: "platform_admin", entityId: a.id, ip: req.ip });
   res.json({ username: a.username });
 }));
@@ -372,20 +379,20 @@ router.post("/admins/:id/reset-password", requireAdminPerm("admins"), ah(async (
 /* my two-step sign-in: setup gives a new secret (QR / key for the authenticator app), enable checks a code from it, disable needs the password */
 router.post("/me/2fa/setup", ah(async (req, res) => {
   const secret = newTotpSecret();
-  await pool.query("UPDATE platform_admins SET totp_secret = ?, totp_enabled = 0 WHERE id = ?", [secret, req.admin.id]);
+  await sp(pool, "sp_admin_set_2fa", [req.admin.id, secret, 0]);
   res.json({ secret, url: totpUrl(secret, req.admin.username) });
 }));
 router.post("/me/2fa/enable", limiter, ah(async (req, res) => {
   const [[a]] = await pool.query("SELECT totp_secret FROM platform_admins WHERE id = ?", [req.admin.id]);
   if (!a?.totp_secret || !totpValid(a.totp_secret, req.body?.code)) throw badRequest({ code: "twoFactorWrong" });
-  await pool.query("UPDATE platform_admins SET totp_enabled = 1 WHERE id = ?", [req.admin.id]);
+  await sp(pool, "sp_admin_set_2fa", [req.admin.id, a.totp_secret, 1]);
   await adminAudit(pool, { adminId: req.admin.id, action: "admin.2fa_enabled", ip: req.ip });
   res.json({ code: "saved" });
 }));
 router.post("/me/2fa/disable", limiter, ah(async (req, res) => {
   const [[a]] = await pool.query("SELECT password_hash FROM platform_admins WHERE id = ?", [req.admin.id]);
   if (!(await bcrypt.compare(String(req.body?.password || ""), a.password_hash))) throw badRequest({ password: "wrongPassword" });
-  await pool.query("UPDATE platform_admins SET totp_enabled = 0, totp_secret = NULL WHERE id = ?", [req.admin.id]);
+  await sp(pool, "sp_admin_set_2fa", [req.admin.id, null, 0]);
   await adminAudit(pool, { adminId: req.admin.id, action: "admin.2fa_disabled", ip: req.ip });
   res.json({ code: "saved" });
 }));
@@ -397,7 +404,9 @@ router.post("/me/password", limiter, ah(async (req, res) => {
   const [[a]] = await pool.query("SELECT password_hash FROM platform_admins WHERE id = ?", [req.admin.id]);
   if (!(await bcrypt.compare(current, a.password_hash))) throw badRequest({ current: "wrongPassword" });
   if (next.length < 10 || !/[A-Za-z]/.test(next) || !/\d/.test(next)) throw badRequest({ next: "adminPasswordWeak" });
-  await pool.query("UPDATE platform_admins SET password_hash = ? WHERE id = ?", [await bcrypt.hash(next, 12), req.admin.id]);
+  // other sessions of this super admin end; this one gets a fresh session
+  await sp(pool, "sp_admin_set_password", [req.admin.id, await bcrypt.hash(next, 12), 0, 1]);
+  setAdminCookie(res, req.admin.id);
   await pool.query("INSERT INTO audit_logs (platform_admin_id, action, ip) VALUES (?, 'admin.password_changed', ?)", [req.admin.id, req.ip]);
   res.json({ code: "saved" });
 }));

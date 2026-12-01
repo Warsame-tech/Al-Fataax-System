@@ -3,10 +3,11 @@
  * Usage (from /server):  npm run admin:password -- <username> [password]
  *   no password given → a strong random one is made and printed once.
  * Works on any database the server is configured for (server/.env locally, the host's MySQL variables online).
+ * Runs with the ADMIN database account (an operator's maintenance tool, never reachable from the web).
  */
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { pool } from "../config/db.js";
+import { adminPool as pool } from "../config/db.js";
 
 const username = String(process.argv[2] || "").trim().toLowerCase();
 let password = process.argv[3];

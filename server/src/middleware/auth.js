@@ -7,6 +7,7 @@ import { profileFor } from "../lib/businessProfiles.js";
 import { resolveBranch } from "../lib/branches.js";
 import { disabledModules, blockedModule } from "../lib/modules.js";
 import { forgetSync } from "../lib/accounting.js";
+import { securityEvent } from "../lib/securityLog.js";
 
 export const SESSION_COOKIE = "faatix_session";
 
@@ -44,11 +45,13 @@ export async function requireAuth(req, res, next) {
       clearSessionCookie(res);
       return res.status(401).json({ code: "unauthenticated" });
     }
+    // only a business session (a super admin token has scope "platform" and is never accepted here)
+    if (payload.scope === "platform" || !payload.uid || !payload.bid) { clearSessionCookie(res); return res.status(401).json({ code: "unauthenticated" }); }
     // the address names another business (prodima.faatix.com, a custom domain or the branded sign-in): not this session
-    if (req.tenant && req.tenant.id !== payload.bid) return res.status(401).json({ code: "unauthenticated" });
+    if (req.tenant && req.tenant.id !== payload.bid) { securityEvent(req, "tenant_mismatch", { session: payload.bid, address: req.tenant.id }); return res.status(401).json({ code: "unauthenticated" }); }
 
     const [rows] = await pool.query(
-      `SELECT u.id, u.full_name, u.username, u.language, u.status AS user_status,
+      `SELECT u.id, u.full_name, u.username, u.language, u.status AS user_status, u.sessions_valid_after AS user_sessions_valid_after,
               r.role, r.role_id, r.branch_id AS user_branch_id, ro.name AS role_name, ro.permissions AS role_permissions,
               b.id AS business_id, b.name AS business_name, b.status AS business_status,
               b.logo_path, b.phone, b.email, b.address, b.business_type, b.sessions_valid_after,
@@ -76,6 +79,11 @@ export async function requireAuth(req, res, next) {
     }
     // a super admin signed everyone out of this business: sessions started before that end now
     if (row.sessions_valid_after && payload.iat && payload.iat * 1000 < new Date(`${String(row.sessions_valid_after).replace(" ", "T")}Z`).getTime()) {
+      clearSessionCookie(res);
+      return res.status(401).json({ code: "unauthenticated" });
+    }
+    // this user's password was changed or reset after the session started: sign in again
+    if (row.user_sessions_valid_after && payload.iat && payload.iat * 1000 < new Date(`${String(row.user_sessions_valid_after).replace(" ", "T")}Z`).getTime()) {
       clearSessionCookie(res);
       return res.status(401).json({ code: "unauthenticated" });
     }
@@ -112,6 +120,8 @@ export async function requireAuth(req, res, next) {
     if (blocked) return res.status(403).json({ code: "moduleDisabled", module: blocked });
     // anything saved may change the books: the next accounting page brings them up to date at once
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) res.on("finish", () => forgetSync(row.business_id));
+    // sliding session: a session in use is renewed once a day, so only an idle session expires (SESSION_DAYS)
+    if (payload.iat && Date.now() / 1000 - payload.iat > 24 * 3600) setSessionCookie(res, { uid: row.id, bid: row.business_id });
     next();
   } catch (err) {
     next(err);

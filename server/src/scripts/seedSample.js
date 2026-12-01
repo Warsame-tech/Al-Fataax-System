@@ -7,8 +7,9 @@
  * payments, balances and reports stay consistent.
  */
 import bcrypt from "bcryptjs";
-import { pool } from "../config/db.js";
+import { pool, corePool, adminPool, runWithPool } from "../config/db.js";   // sample data: written with the ADMIN account (development tool)
 import { withTx } from "../lib/http.js";
+import { migrate } from "../config/migrate.js";
 import { moveStock, moneyMove } from "../lib/ledger.js";
 import { ensureDefaultRoles } from "../lib/roles.js";
 import { createSale } from "../routes/sales.js";
@@ -37,17 +38,20 @@ async function resetSample() {
   const [[b]] = await pool.query("SELECT id FROM businesses WHERE name = ?", [SAMPLE.business]);
   if (!b) return;
   await withTx(async (conn) => {
+    await conn.query("SET @faatix_audit_maintenance = 1");   // the sample's audit rows go too (append-only otherwise)
     for (const t of ["return_items", "returns", "sale_items", "invoice_items", "purchase_items", "customer_payments", "supplier_payments",
       "cash_transactions", "stock_movements", "product_stock", "stock_locations", "stored_files", "sales", "invoices", "purchases", "expenses", "other_income", "products", "categories", "brands",
       "customers", "suppliers", "payment_methods", "roles", "cash_accounts", "bank_accounts", "notifications", "business_settings", "business_user_roles", "audit_logs", "users"]) {
       await conn.query(`DELETE FROM ${t} WHERE business_id = ?`, [b.id]);
     }
     await conn.query("DELETE FROM businesses WHERE id = ?", [b.id]);
+    await conn.query("SET @faatix_audit_maintenance = NULL");
   });
   console.log("Removed the previous sample business.");
 }
 
 async function main() {
+  await migrate();   // every table, stored procedure and view (the sample is written through them like the app)
   if (process.argv.includes("--reset")) await resetSample();
 
   // Super admin (platform owner)
@@ -204,11 +208,12 @@ async function main() {
   console.log(`Sample business created (id ${bid}). Invoice example: ${inv1.number} for ${inv1.total}.`);
 }
 
-main()
-  .then(() => pool.end())
+const closePools = () => Promise.all([...new Set([corePool, adminPool])].map((p) => p.end().catch(() => {})));
+runWithPool({ pool: adminPool, businessId: null, dedicated: false }, main)
+  .then(() => closePools())
   .catch(async (err) => {
     console.error("Seed failed:", err.code || err.message, JSON.stringify(err.errors || err.extra || ""));
     console.error(String(err.stack).split("\n").slice(1, 4).join("\n"));
-    await pool.end();
+    await closePools();
     process.exit(1);
   });

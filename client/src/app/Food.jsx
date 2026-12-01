@@ -46,8 +46,12 @@ export function printKitchenTicket(t, order, items = order.items, station = "") 
     li{padding:6px 0;border-bottom:1px dashed #000} li span{font-size:13px} .big{font-size:18px;font-weight:700}</style></head><body>
     <h1>${esc(order.number)}</h1><p class="big">${esc(t(`ui.food.services.${order.service}`))}${order.table ? ` · ${esc(t("ui.food.table"))} ${esc(order.table)}` : ""}</p>
     ${station ? `<p>${esc(station)}</p>` : ""}<p>${esc(date(order.sentAt || order.createdAt, "en", true))}</p>${order.customer ? `<p>${esc(order.customer)}</p>` : ""}
-    <ul>${lines}</ul>${order.notes ? `<p><b>${esc(order.notes)}</b></p>` : ""}<script>window.print();setTimeout(()=>window.close(),300)</script></body></html>`);
+    <ul>${lines}</ul>${order.notes ? `<p><b>${esc(order.notes)}</b></p>` : ""}</body></html>`);
   w.document.close();
+  // printed from here (the page's security policy allows no inline scripts)
+  w.focus();
+  w.print();
+  setTimeout(() => w.close(), 300);
 }
 
 /* ===================== POS ===================== */

@@ -3,6 +3,7 @@ import { pool } from "../config/db.js";
 import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
 import { ah, id, text, optText, withTx, ensureOwned, badRequest, conflict, num, round2, range } from "../lib/http.js";
+import { sp } from "../lib/procs.js";
 import { branchesOf, forgetBranches } from "../lib/branches.js";
 import { checkBranchLimit } from "../lib/platform.js";
 
@@ -95,8 +96,7 @@ router.put("/:id", requirePerm("settings.edit"), ah(async (req, res) => {
 /* ---------- which branch each staff member works in ---------- */
 router.get("/staff", requirePerm("staff.manage"), ah(async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT u.id, u.full_name, u.username, r.role, r.branch_id, ro.name role_name FROM users u JOIN business_user_roles r ON r.user_id = u.id AND r.business_id = u.business_id
-       LEFT JOIN roles ro ON ro.id = r.role_id WHERE u.business_id = ? AND u.status = 'active' ORDER BY u.full_name`, [req.business.id]);
+    "SELECT id, full_name, username, role, branch_id, role_name FROM v_user_accounts WHERE business_id = ? AND status = 'active' ORDER BY full_name", [req.business.id]);
   const [acc] = await pool.query("SELECT user_id, branch_id FROM user_branch_access WHERE business_id = ?", [req.business.id]);
   res.json({ staff: rows.map((u) => ({ id: u.id, name: u.full_name, username: u.username, role: u.role === "owner" ? "owner" : u.role_name || u.role, branchId: u.branch_id,
     extraBranchIds: acc.filter((a) => a.user_id === u.id).map((a) => a.branch_id) })) });
@@ -105,18 +105,8 @@ router.put("/staff/:userId", requirePerm("staff.manage"), ah(async (req, res) =>
   const branchId = req.body?.branchId ? id(req.body.branchId) : null;
   const extra = Array.isArray(req.body?.extraBranchIds) ? [...new Set(req.body.extraBranchIds.map(id).filter(Boolean))].filter((x) => x !== branchId).slice(0, 100) : null;
   await withTx(async (conn) => {
-    const [[r]] = await conn.query("SELECT role FROM business_user_roles WHERE business_id = ? AND user_id = ? FOR UPDATE", [req.business.id, id(req.params.userId)]);
-    if (!r) throw badRequest({ userId: "required" });
-    if (r.role === "owner" && branchId) throw conflict("ownerAllBranches");
-    if (branchId) await ensureOwned(conn, "branches", branchId, req.business.id);
-    await conn.query("UPDATE business_user_roles SET branch_id = ? WHERE business_id = ? AND user_id = ?", [branchId, req.business.id, id(req.params.userId)]);
-    // extra branches only make sense with an own branch; "all branches" clears them
-    if (extra !== null || !branchId) {
-      if (r.role === "owner" && extra?.length) throw conflict("ownerAllBranches");
-      for (const b of extra || []) await ensureOwned(conn, "branches", b, req.business.id);
-      await conn.query("DELETE FROM user_branch_access WHERE business_id = ? AND user_id = ?", [req.business.id, id(req.params.userId)]);
-      if (branchId) for (const b of extra || []) await conn.query("INSERT INTO user_branch_access (user_id, branch_id, business_id) VALUES (?, ?, ?)", [id(req.params.userId), b, req.business.id]);
-    }
+    // own branch + extra branches; "all branches" clears the extras; the owner always has all branches (checked in the procedure)
+    await sp(conn, "sp_user_set_branches", [req.business.id, id(req.params.userId) || 0, branchId, extra ? extra.join(",") : null, extra !== null ? 1 : 0]);
     await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "staff.branch", entity: "user", entityId: id(req.params.userId), meta: { branchId, extraBranchIds: branchId ? extra : [] }, ip: req.ip });
   });
   res.json({ code: "saved" });

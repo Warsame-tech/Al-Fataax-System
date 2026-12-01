@@ -215,8 +215,11 @@ export function printRollLabels(rolls, shop) {
     @page { margin: 6mm; } body { margin: 0; font-family: system-ui, sans-serif; }
     .sheet { display: flex; flex-wrap: wrap; gap: 3mm; } .label { width: 60mm; height: 40mm; box-sizing: border-box; padding: 2.5mm; border: 1px dashed #bbb; display: flex; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden; page-break-inside: avoid; }
     .shop { font-size: 8pt; color: #555; } .name { font-size: 9.5pt; font-weight: 600; text-align: center; } .label svg { max-width: 100%; height: auto; } .meta { font-size: 8pt; }
-  </style></head><body><div class="sheet">${labels}</div><script>window.onload = () => { window.print(); };</script></body></html>`);
+  </style></head><body><div class="sheet">${labels}</div></body></html>`);
   w.document.close();
+  // printed from here (the page's security policy allows no inline scripts); the labels are inline SVG, nothing to wait for
+  w.focus();
+  w.print();
   return true;
 }
 
