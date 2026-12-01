@@ -15,11 +15,11 @@ import { AreaChart, BarChart, Donut, Sparkline, paletteColor } from "./Charts.js
 export default function AdminDashboard({ can }) {
   const { t, lang } = useLanguage();
   const d = useApi("/api/admin/dashboard");
+  const typeName = useBusinessTypes().name;   // hooks before the early return (same order on every render)
   if (!d.data) return <Loading />;
   const { counts: c, signups, sales, types, recent, health, admin } = d.data;
   const hour = new Date().getHours();
   const greet = t(`ui.adminDash.greet.${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}`);
-  const typeName = useBusinessTypes().name;
   const m = (v) => money(v, "USD", lang);
   // things waiting for the super admin, most urgent first; only the ones that need something
   const attention = [
