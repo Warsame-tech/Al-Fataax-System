@@ -524,7 +524,7 @@ const en = {
       never: "Never", error: "Last error", move: "Move to own database",
       moveConfirm: "Move {name} to its own database? Its users are paused for a moment while the data is backed up, copied and checked. If anything fails, it stays as it is now.", status: "Status", business: "Business", database: "Database", filterOwn: "Own databases", filterShared: "Shared", filterAll: "All"
     },
-    backups: {
+    backups: { allTitle: "Download all databases", allButton: "Download all (.sql)", allHelp: "One .sql file with the central database and every business's own database — it downloads straight to this computer, nothing is kept on the server. Open or import it in phpMyAdmin, MySQL Workbench or DBeaver.",
       title: "Backups", sub: "Backups are made by the server as compressed JSON files: the central database, or one business (its own database, or its rows in the central one).",
       folder: "Folder: {folder}", dailyOn: "Daily automatic backups are on — {n} kept per database.", dailyOff: "Daily automatic backups are off — switch them on in System settings.",
       now: "Make a backup", core: "Central database", business: "One business", choose: "Choose a business", run: "Back up", running: "Backing up…",
@@ -1508,7 +1508,7 @@ const so = {
       never: "Weligeed", error: "Khaladkii u dambeeyay", move: "U wareeji kayd gaar ah",
       moveConfirm: "{name} ma u wareejinaysaa kayd u gaar ah? Isticmaalayaashiisa waa la hakinayaa wax yar inta xogta la kaydinayo, la koobinayo oo la hubinayo. Haddii wax fashilmaan, sidiisa ayuu ku sii jiri doonaa.", status: "Xaalad", business: "Ganacsi", database: "Kayd", filterOwn: "Kaydad gaar ah", filterShared: "La wadaago", filterAll: "Dhammaan"
     },
-    backups: {
+    backups: { allTitle: "Soo dejiso dhammaan kaydadka xogta", allButton: "Soo dejiso dhammaan (.sql)", allHelp: "Hal fayl .sql ah oo leh kaydka dhexe iyo kayd kasta oo ganacsi leeyahay — si toos ah kumbiyuutarkaaga ugu soo dega, waxba server-ka laguma kaydiyo. Waxaa lagu furi karaa phpMyAdmin, MySQL Workbench ama DBeaver.",
       title: "Nuqulada kaydka", sub: "Server-ka ayaa sameeya nuqulada sida faylal JSON ah oo la cufay: kaydka dhexe, ama hal ganacsi (kaydkiisa gaarka ah, ama safafkiisa kaydka dhexe).",
       folder: "Gal: {folder}", dailyOn: "Nuqulada maalinlaha ah ee tooska ah waa shidan yihiin — {n} ayaa la hayaa kayd kasta.", dailyOff: "Nuqulada maalinlaha ah waa dansan yihiin — ka shid Dejinta nidaamka.",
       now: "Samee nuqul", core: "Kaydka dhexe", business: "Hal ganacsi", choose: "Dooro ganacsi", run: "Kaydi", running: "Waa la kaydinayaa…",

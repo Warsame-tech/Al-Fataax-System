@@ -496,6 +496,14 @@ export function Backups() {
     <div className="page">
       <h1 className="admin-title">{t("ui.tenancy.backups.title")}</h1>
       <p className="page-help"><Icon name="info" /> {t("ui.tenancy.backups.sub")}</p>
+      {/* every database in one normal .sql file, straight to this computer (nothing is kept on the server) */}
+      <section className="panel-card backup-all">
+        <div>
+          <h2 className="panel-card__title"><Icon name="download" /> {t("ui.tenancy.backups.allTitle")}</h2>
+          <p className="muted">{t("ui.tenancy.backups.allHelp")}</p>
+        </div>
+        <a className="btn btn--primary" href="/api/admin/backups/all.sql" download><Icon name="download" /><span>{t("ui.tenancy.backups.allButton")}</span></a>
+      </section>
       <section className="panel-card">
         <h2 className="panel-card__title"><Icon name="hard-drive" /> {t("ui.tenancy.backups.now")}</h2>
         <div className="backup-make">

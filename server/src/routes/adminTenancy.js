@@ -39,6 +39,7 @@ import { withTenant, registryOf, forgetSlugs, mirrorToTenant, forgetTenant } fro
 import { slugify, slugProblem, freeSlug } from "../lib/slugs.js";
 import { runJob, dbNameFor, migrateBusinessDb, migrateAllBusinessDbs } from "../lib/provisioning.js";
 import { makeBackup, backupPath, BACKUP_DIR } from "../lib/backups.js";
+import { writeSqlDump } from "../lib/sqlExport.js";
 import { startMove, deleteBusiness } from "../lib/provisioning.js";
 import { SWITCHABLE, forgetModules } from "../lib/modules.js";
 import { imageUpload, imageType, saveImage, removeImage } from "../lib/files.js";
@@ -365,6 +366,22 @@ export function tenancyRoutes(router) {
     await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.backup", meta: { scope, file: row.file_name, status: row.status }, ip: req.ip });
     if (row.status !== "done") throw conflict("backupFailed", { error: row.error });
     res.status(201).json({ id: row.id, file: row.file_name, size: num(row.size_bytes) });
+  }));
+
+  /* GET /backups/all.sql — every database (central + each own database) as one .sql file, straight to the browser (lib/sqlExport.js) */
+  router.get("/backups/all.sql", requireAdminPerm("backups"), ah(async (req, res) => {
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "").replace("T", "-");
+    res.setHeader("Content-Type", "application/sql; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="faatix-all-databases-${stamp}.sql"`);
+    try {
+      const n = await writeSqlDump(res);
+      res.end();
+      await adminAudit(db, { adminId: req.admin.id, action: "admin.backup_all_sql", meta: { databases: n }, ip: req.ip });
+    } catch (err) {
+      console.error("SQL export failed:", err.code || err.message);
+      if (!res.headersSent) throw err;
+      res.end("\n-- EXPORT FAILED: this file is incomplete\n");
+    }
   }));
 
   router.get("/backups/:id/download", requireAdminPerm("backups"), ah(async (req, res) => {

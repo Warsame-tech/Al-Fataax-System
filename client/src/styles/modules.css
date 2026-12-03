@@ -2086,3 +2086,7 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .type-add__row .ff, .type-add__row > :first-child { flex: 1 1 320px; }
 .table tr.is-off td { opacity: .6; }
 .table tr.is-selected td { background: #eef1ff; }
+/* Backups: "Download all databases" card — text on the left, the button on the right */
+.backup-all { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border: 1.5px solid #ffd2b8; background: #fffaf6; }
+.backup-all .panel-card__title { margin-bottom: 4px; }
+.backup-all p { max-width: 680px; }
