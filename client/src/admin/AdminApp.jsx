@@ -164,8 +164,7 @@ function AdminSidebar({ can }) {
   const menu = MENU.map((m) => (m.group ? { ...m, items: m.items.filter((i) => !i.perm || can(i.perm)) } : m))
     .filter((m) => (m.group ? m.items.length : !m.perm || can(m.perm)));
   const here = menu.find((m) => m.group && m.items.some((i) => isCurrent(i.to)))?.group;
-  const [open, setOpen] = useState(() => new Set(MENU.filter((m) => m.group).map((m) => m.group)));   // every group open at first
-  useEffect(() => { if (here) setOpen((o) => new Set([...o, here])); }, [here]);
+  const [open, setOpen] = useState(() => new Set());   // every group closed at first (after sign-in and on refresh); a click opens it
   const toggle = (g) => setOpen((o) => { const n = new Set(o); if (n.has(g)) n.delete(g); else n.add(g); return n; });
   const link = (i, sub = false) => (
     <Link to={i.to} className={(sub ? "admin-side__sub" : "admin-side__item") + (isCurrent(i.to) ? " is-current" : "")} aria-current={isCurrent(i.to) ? "page" : undefined}>
