@@ -177,8 +177,7 @@ function AdminSidebar({ can }) {
   return (
     <nav className="admin-side" id="admin-side" aria-label={t("ui.admin.menu.menu")}>
       <div className="admin-side__brand">
-        <img src="/favicon.png" alt="" />
-        <span><strong>Faatix</strong><small>{t("ui.admin.title")}</small></span>
+        <img src="/favicon.png" alt="Faatix" />
       </div>
       <ul className="admin-side__list">
         {menu.map((m) => (m.group ? (

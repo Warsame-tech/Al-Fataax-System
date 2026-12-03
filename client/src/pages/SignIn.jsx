@@ -75,7 +75,6 @@ export default function SignIn() {
     setStatus(["required", "invalidCredentials", "tooManyAttempts", "businessSuspended", "businessNotReady", "serverOffline"].includes(result.code) ? result.code : "failed");
   }
 
-  const useAnother = () => { setTenant(null); navigate("/signin", { replace: true }); window.location.reload(); };
   const biz = tenant.info;
   const logo = biz?.logoPath ? fileUrl(biz.logoPath) : null;
 
@@ -144,12 +143,6 @@ export default function SignIn() {
           </button>
         </form>
 
-        <div className="signin__divider" />
-        {biz ? (
-          <button type="button" className="signin__other" onClick={useAnother}><Icon name="swap" /> {t("signin.otherBusiness")}</button>
-        ) : (
-          <p className="signin__other signin__other--text">{t("signin.noAccount")} {t("signin.byFaatix")}</p>
-        )}
       </section>
       <p className="signin__powered">{biz ? <>{t("signin.poweredBy")} <img src={faatixLight} alt="Faatix" /></> : `© ${new Date().getFullYear()} Faatix`}</p>
     </main>
