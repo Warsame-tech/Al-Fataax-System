@@ -22,19 +22,23 @@ import { RegisterBusiness, ProvisioningRoute, Hosting, Databases, Backups, Branc
  */
 const MENU = [
   { to: "/admin", label: "dashboard", icon: "grid" },
-  { to: "/admin/businesses", label: "businesses", icon: "briefcase" },
-  { to: "/admin/businesses/create", label: "register", icon: "plus", perm: "provision" },
-  { to: "/admin/business-types", label: "types", icon: "tag" },
-  { to: "/admin/branches", label: "branches", icon: "branch" },
-  { to: "/admin/payments", label: "payments", icon: "credit-card", perm: "billing" },
-  { to: "/admin/hosting", label: "hosting", icon: "globe" },
-  { to: "/admin/databases", label: "databases", icon: "database", perm: "databases" },
-  { to: "/admin/users", label: "users", icon: "users" },
-  { to: "/admin/admins", label: "admins", icon: "shield-check" },
-  { to: "/admin/audit", label: "activity", icon: "activity" },
-  { to: "/admin/security", label: "security", icon: "lock", perm: "security" },
-  { to: "/admin/settings", label: "settings", icon: "settings", perm: "settings" },
-  { to: "/admin/export", label: "export", icon: "download", perm: "export" }
+  { group: "business", icon: "briefcase", items: [
+    { to: "/admin/businesses", label: "businesses", icon: "briefcase" },
+    { to: "/admin/businesses/create", label: "register", icon: "plus", perm: "provision" },
+    { to: "/admin/business-types", label: "types", icon: "tag" },
+    { to: "/admin/branches", label: "branches", icon: "branch" },
+    { to: "/admin/payments", label: "payments", icon: "credit-card", perm: "billing" }] },
+  { group: "infra", icon: "server", items: [
+    { to: "/admin/hosting", label: "hosting", icon: "globe" },
+    { to: "/admin/databases", label: "databases", icon: "database", perm: "databases" }] },
+  { group: "people", icon: "users", items: [
+    { to: "/admin/users", label: "users", icon: "users" },
+    { to: "/admin/admins", label: "admins", icon: "shield-check" },
+    { to: "/admin/audit", label: "activity", icon: "activity" },
+    { to: "/admin/security", label: "security", icon: "lock", perm: "security" }] },
+  { group: "system", icon: "settings", items: [
+    { to: "/admin/settings", label: "settings", icon: "settings", perm: "settings" },
+    { to: "/admin/export", label: "export", icon: "download", perm: "export" }] }
 ];
 
 export default function AdminApp() {
@@ -159,16 +163,32 @@ function AdminSidebar({ can }) {
   const isCurrent = (to) => to === "/admin" ? path === "/admin"
     : to === "/admin/businesses" ? path === to || (/^\/admin\/businesses\/\d+/.test(path))
     : path === to || path.startsWith(`${to}/`);
+  const menu = MENU.map((m) => (m.group ? { ...m, items: m.items.filter((i) => !i.perm || can(i.perm)) } : m))
+    .filter((m) => (m.group ? m.items.length : !m.perm || can(m.perm)));
+  const here = menu.find((m) => m.group && m.items.some((i) => isCurrent(i.to)))?.group;
+  const [open, setOpen] = useState(() => new Set(here ? [here] : ["business"]));
+  useEffect(() => { if (here) setOpen((o) => new Set([...o, here])); }, [here]);
+  const toggle = (g) => setOpen((o) => { const n = new Set(o); if (n.has(g)) n.delete(g); else n.add(g); return n; });
+  const link = (i, sub = false) => (
+    <Link to={i.to} className={(sub ? "admin-side__sub" : "admin-side__item") + (isCurrent(i.to) ? " is-current" : "")} aria-current={isCurrent(i.to) ? "page" : undefined}>
+      <Icon name={i.icon} /><span>{t(`ui.admin.side.${i.label}`)}</span>
+    </Link>
+  );
   return (
     <nav className="admin-side" id="admin-side" aria-label={t("ui.admin.menu.menu")}>
+      <div className="admin-side__brand">
+        <img src={logo} alt="" />
+        <span><strong>Faatix</strong><small>{t("ui.admin.title")}</small></span>
+      </div>
       <ul className="admin-side__list">
-        {MENU.filter((i) => !i.perm || can(i.perm)).map((i) => (
-          <li key={i.to}>
-            <Link to={i.to} className={"admin-side__item" + (isCurrent(i.to) ? " is-current" : "")} aria-current={isCurrent(i.to) ? "page" : undefined}>
-              <Icon name={i.icon} /><span>{t(`ui.admin.side.${i.label}`)}</span>
-            </Link>
+        {menu.map((m) => (m.group ? (
+          <li key={m.group} className={"admin-side__group" + (here === m.group ? " is-here" : "")}>
+            <button type="button" className="admin-side__item admin-side__toggle" aria-expanded={open.has(m.group)} onClick={() => toggle(m.group)}>
+              <Icon name={m.icon} /><span>{t(`ui.admin.side.groups.${m.group}`)}</span><Icon name="chevron-down" className="admin-side__chev" />
+            </button>
+            {open.has(m.group) && <ul className="admin-side__subs">{m.items.map((i) => <li key={i.to}>{link(i, true)}</li>)}</ul>}
           </li>
-        ))}
+        ) : <li key={m.to}>{link(m)}</li>))}
       </ul>
     </nav>
   );
