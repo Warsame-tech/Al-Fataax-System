@@ -128,7 +128,12 @@ select.input {
    Dashboard
    ------------------------------------------------------------------------- */
 .dash { display: grid; gap: clamp(20px, 2.6vw, 30px); }
-.dash-title { margin-bottom: 14px; font-weight: 500; font-size: 1.2rem; color: var(--navy); }
+.dash-title { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-weight: 600; font-size: 1.2rem; color: var(--navy); }
+/* a short coloured bar before each dashboard section title */
+.dash-title::before { content: ""; width: 4px; height: 1.1em; border-radius: 4px; background: linear-gradient(180deg, var(--orange), #f6a06d); }
+/* the line between dashboard sections: thin, soft, fading out at both ends */
+.dash-divider { height: 1px; margin: 6px 0; border: 0; background: linear-gradient(90deg, transparent, #cfd5e6 12%, #cfd5e6 88%, transparent); }
+.dash-overview > .dash-title { margin-bottom: 0; }
 
 .dash-hero {
   position: relative; overflow: hidden; isolation: isolate;

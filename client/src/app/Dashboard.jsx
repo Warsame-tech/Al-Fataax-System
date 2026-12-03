@@ -99,7 +99,9 @@ export default function Dashboard() {
       )}
 
       {/* Business overview figures (period, totals, recent activity, stock) right under the quick actions */}
+      <hr className="dash-divider" />
       <Overview embedded />
+      <hr className="dash-divider" />
 
       <section className="dash-block" aria-labelledby="mod-title">
         <h2 id="mod-title" className="dash-title">{t("app.sections.modules")}</h2>

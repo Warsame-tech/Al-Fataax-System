@@ -56,6 +56,7 @@ export default function Overview({ embedded = false }) {
   return (
     <div className={embedded ? "dash-overview" : "page"}>
       {!embedded && <PageHeader icon="chart-line" title={t("app.modules.overview")} />}
+      {embedded && <h2 className="dash-title">{t("app.modules.overview")}</h2>}
 
       <div className="dash-period dash-period--light" role="group" aria-label={t("app.period.label")}>
         <div className="dash-period__tabs">
