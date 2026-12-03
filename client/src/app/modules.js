@@ -45,9 +45,7 @@ export const QUICK_ACTIONS = [
   { key: "addProduct",     to: "/app/m/products",   icon: "package", tone: "navy",   perm: "products.edit" },
   { key: "addStock",       to: "/app/m/stock?tab=add", icon: "layers", tone: "green", perm: "stock.add" },
   { key: "recordPurchase", to: "/app/m/purchases",  icon: "truck",   tone: "green",  perm: "purchases.create", module: "purchases" },
-  { key: "addExpense",     to: "/app/m/expenses",   icon: "wallet",  tone: "red",    perm: "expenses.create", module: "expenses" },
-  // Business overview sits with the quick actions (not inside Money & reports)
-  { key: "overview",       to: "/app/m/overview",   icon: "chart-line", tone: "purple", labelKey: "app.modules.overview" }
+  { key: "addExpense",     to: "/app/m/expenses",   icon: "wallet",  tone: "red",    perm: "expenses.create", module: "expenses" }
 ];
 
 export const moduleById = (id) => MODULES.find((m) => m.id === id);

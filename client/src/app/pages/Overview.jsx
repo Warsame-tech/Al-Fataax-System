@@ -16,7 +16,8 @@ const MONEY_IN = new Set(["sale", "invoice", "payment"]);
  * GET /api/dashboard for this business only; empty data shows empty states.
  * Roles without finance access see only stock and best sellers (the API hides the rest).
  */
-export default function Overview() {
+/* embedded: shown on the dashboard under the quick actions (no page title, no page wrapper) */
+export default function Overview({ embedded = false }) {
   const { t, lang } = useLanguage();
   const { business } = useAuth();
   const [period, setPeriod] = useState("today");
@@ -53,8 +54,8 @@ export default function Overview() {
   ] : [];
 
   return (
-    <div className="page">
-      <PageHeader icon="chart-line" title={t("app.modules.overview")} />
+    <div className={embedded ? "dash-overview" : "page"}>
+      {!embedded && <PageHeader icon="chart-line" title={t("app.modules.overview")} />}
 
       <div className="dash-period dash-period--light" role="group" aria-label={t("app.period.label")}>
         <div className="dash-period__tabs">

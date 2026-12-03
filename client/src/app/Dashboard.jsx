@@ -3,6 +3,7 @@ import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import usePageTitle from "../hooks/usePageTitle.js";
 import { MODULES, QUICK_ACTIONS, GROUPS } from "./modules.js";
+import Overview from "./pages/Overview.jsx";
 import { usePerm, useModuleOff, PageHeader } from "./ui.jsx";
 import { useProfile } from "./profile.js";
 import { ClockCard } from "./Hr.jsx";
@@ -24,7 +25,6 @@ export function useVisibleGroups() {
   const visible = useVisibleModules();
   return GROUPS.map((g) => ({ ...g, items: g.modules.map((id) => visible.find((m) => m.id === id)).filter(Boolean) })).filter((g) => g.items.length);
 }
-const QUICK_KEYS = { newSale: "pos", newInvoice: "newInvoice" };
 
 /* /app/g/<group>: the modules of one group, as the dashboard used to show them (with their keyboard shortcuts) */
 export function GroupPage() {
@@ -87,18 +87,19 @@ export default function Dashboard() {
       {quick.length > 0 && (
         <section className="dash-block" aria-labelledby="qa-title">
           <h2 id="qa-title" className="dash-title">{t("app.quick.title")}</h2>
-          {/* large square buttons in one row (as many columns as there are actions) */}
+          {/* icon-only buttons in one row (the name shows on hover and is read by screen readers) */}
           <div className="dash-quick" style={{ "--n": quick.length }}>
             {quick.map((a) => (
-              <Link key={a.key} to={a.to} className={`dash-quick__btn dash-quick__btn--${a.tone}`}>
+              <Link key={a.key} to={a.to} className={`dash-quick__btn dash-quick__btn--${a.tone}`} title={t(a.labelKey || `app.quick.${a.key}`)} aria-label={t(a.labelKey || `app.quick.${a.key}`)}>
                 <span className="dash-quick__icon"><Icon name={a.icon} /></span>
-                <span className="dash-quick__label">{t(a.labelKey || `app.quick.${a.key}`)}</span>
-                <Kbd combo={keyOf(QUICK_KEYS[a.key])} className="dash-quick__kbd" />
               </Link>
             ))}
           </div>
         </section>
       )}
+
+      {/* Business overview figures (period, totals, recent activity, stock) right under the quick actions */}
+      <Overview embedded />
 
       <section className="dash-block" aria-labelledby="mod-title">
         <h2 id="mod-title" className="dash-title">{t("app.sections.modules")}</h2>

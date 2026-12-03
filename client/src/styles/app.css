@@ -172,15 +172,15 @@ select.input {
 .dash-quick { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 14px; }
 .dash-quick__btn {
   --qa: var(--orange);
-  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 150px;
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 110px;
   padding: 20px 12px; border-radius: 20px; text-align: center; line-height: 1.25;
   background: #fff; border: 1.5px solid #dfe4ef; color: var(--navy); font-size: 1.02rem; font-weight: 600;
   box-shadow: 0 8px 18px -14px rgba(11, 13, 61, .35); transition: transform .2s var(--ease), box-shadow .2s, border-color .2s;
 }
 .dash-quick__btn:hover { transform: translateY(-3px); border-color: var(--qa); box-shadow: 0 16px 26px -16px rgba(11, 13, 61, .4); }
-.dash-quick__icon { display: grid; place-items: center; flex: none; width: 60px; height: 60px; border-radius: 18px; background: var(--qa); color: #fff; }
-.dash-quick__icon .icon { width: 30px; height: 30px; }
-.dash-quick__btn .dash-quick__kbd { position: absolute; top: 10px; right: 10px; margin: 0; }
+.dash-quick__icon { display: grid; place-items: center; flex: none; width: 64px; height: 64px; border-radius: 18px; background: var(--qa); color: #fff; }
+.dash-quick__icon .icon { width: 32px; height: 32px; }
+.dash-overview { display: grid; gap: 14px; }
 .dash-quick__btn--purple { --qa: #7c3aed; }
 .dash-quick__plus { width: 18px; height: 18px; margin-left: auto; color: var(--qa); }
 .dash-quick__btn--orange { --qa: #f2712f; }
