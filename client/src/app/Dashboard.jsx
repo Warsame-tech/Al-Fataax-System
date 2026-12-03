@@ -71,7 +71,7 @@ export default function Dashboard() {
   const { t } = useLanguage();
   const can = usePerm();
   const off = useModuleOff();
-  const quick = QUICK_ACTIONS.filter((a) => can(a.perm) && !(a.module && off(a.module)));
+  const quick = QUICK_ACTIONS.filter((a) => (!a.perm || can(a.perm)) && !(a.module && off(a.module)));
   // the keyboard shortcut of each tile / quick action, shown on it (Shortcuts.jsx)
   const { keyOf } = useShortcuts();
   const groups = useVisibleGroups();
@@ -87,13 +87,13 @@ export default function Dashboard() {
       {quick.length > 0 && (
         <section className="dash-block" aria-labelledby="qa-title">
           <h2 id="qa-title" className="dash-title">{t("app.quick.title")}</h2>
-          <div className="dash-quick">
+          {/* large square buttons in one row (as many columns as there are actions) */}
+          <div className="dash-quick" style={{ "--n": quick.length }}>
             {quick.map((a) => (
               <Link key={a.key} to={a.to} className={`dash-quick__btn dash-quick__btn--${a.tone}`}>
                 <span className="dash-quick__icon"><Icon name={a.icon} /></span>
-                <span>{t(`app.quick.${a.key}`)}</span>
+                <span className="dash-quick__label">{t(a.labelKey || `app.quick.${a.key}`)}</span>
                 <Kbd combo={keyOf(QUICK_KEYS[a.key])} className="dash-quick__kbd" />
-                <Icon name="plus" className="dash-quick__plus" />
               </Link>
             ))}
           </div>

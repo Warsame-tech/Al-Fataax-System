@@ -45,7 +45,9 @@ export const QUICK_ACTIONS = [
   { key: "addProduct",     to: "/app/m/products",   icon: "package", tone: "navy",   perm: "products.edit" },
   { key: "addStock",       to: "/app/m/stock?tab=add", icon: "layers", tone: "green", perm: "stock.add" },
   { key: "recordPurchase", to: "/app/m/purchases",  icon: "truck",   tone: "green",  perm: "purchases.create", module: "purchases" },
-  { key: "addExpense",     to: "/app/m/expenses",   icon: "wallet",  tone: "red",    perm: "expenses.create", module: "expenses" }
+  { key: "addExpense",     to: "/app/m/expenses",   icon: "wallet",  tone: "red",    perm: "expenses.create", module: "expenses" },
+  // Business overview sits with the quick actions (not inside Money & reports)
+  { key: "overview",       to: "/app/m/overview",   icon: "chart-line", tone: "purple", labelKey: "app.modules.overview" }
 ];
 
 export const moduleById = (id) => MODULES.find((m) => m.id === id);
@@ -55,9 +57,9 @@ export const moduleById = (id) => MODULES.find((m) => m.id === id);
  * its modules (/app/g/<group>). Every other module keeps its own button on the dashboard.
  */
 export const GROUPS = [
-  { id: "money", icon: "wallet", color: "#dc2626", modules: ["accounting", "overview", "expenses", "cashbook", "reports", "pdfReports"],
+  { id: "money", icon: "wallet", color: "#dc2626", modules: ["accounting", "expenses", "cashbook", "reports", "pdfReports"],
     // the group's page shows its modules in these sections, as simple links
-    sections: [{ id: "books", modules: ["accounting"] }, { id: "moneyFlow", modules: ["expenses", "cashbook"] }, { id: "insight", modules: ["overview", "reports", "pdfReports"] }] },
+    sections: [{ id: "books", modules: ["accounting"] }, { id: "moneyFlow", modules: ["expenses", "cashbook"] }, { id: "insight", modules: ["reports", "pdfReports"] }] },
   { id: "business", icon: "briefcase", color: "#2c3494", modules: ["business", "branches", "staff", "hr", "settings", "audit", "profile", "support"],
     sections: [{ id: "company", modules: ["business", "branches", "settings"] }, { id: "people", modules: ["staff", "hr", "profile"] }, { id: "help", modules: ["audit", "support"] }] }
 ];

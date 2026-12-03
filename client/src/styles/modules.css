@@ -594,7 +594,7 @@
 .app-shell .dash-tile { min-height: 124px; gap: 10px; padding: 14px 10px; border-radius: 16px; font-size: .95rem; }
 .app-shell .dash-tile__icon { width: 52px; height: 52px; border-radius: 15px; }
 .app-shell .dash-tile__icon .icon { width: 26px; height: 26px; }
-.app-shell .dash-quick__btn { min-height: 52px; padding: 8px 12px; font-size: .92rem; }
+.app-shell .dash-quick__btn { min-height: 132px; padding: 18px 10px; font-size: .97rem; }
 .app-shell .dash-kpis { gap: 12px; }
 .app-shell .kpi { padding: 14px; }
 .app-shell .kpi__value { margin-top: 8px; font-size: clamp(1.15rem, 1.6vw, 1.4rem); }
