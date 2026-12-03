@@ -62,7 +62,9 @@ export async function registryOf(businessId) {
 
 /** Connection settings of a dedicated business database (password decrypted, never logged). */
 export function connectionOf(reg) {
+  const { ssl, serverPublicKey, allowPublicKeyRetrieval } = env.db;   // the same protection of the password as the main connection
   return {
+    ...(ssl ? { ssl } : {}), ...(serverPublicKey ? { serverPublicKey } : {}), ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval } : {}),
     host: reg.db_host || env.db.host, port: Number(reg.db_port) || env.db.port, database: reg.db_name,
     user: reg.db_user || (env.dbApp || env.db).user, password: reg.db_password_enc ? decryptSecret(reg.db_password_enc) : (env.dbApp || env.db).password
   };

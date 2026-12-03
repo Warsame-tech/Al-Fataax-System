@@ -24,7 +24,20 @@ function dbConfig() {
     } catch { /* ignore a malformed URL */ }
   }
   const pick = (...values) => values.find((v) => v !== undefined && v !== null && v !== "");
+  /*
+   * How the password is protected on the way to MySQL (MySQL 8+/9 "caching_sha2_password" needs TLS or the server's RSA key
+   * the first time an account signs in — e.g. a new business's own account at "Activate the business"):
+   *   DB_SSL=true                 TLS to MySQL (DB_SSL_CA = the server's CA certificate; DB_SSL_VERIFY=false for a self-signed one)
+   *   DB_SERVER_PUBLIC_KEY=<PEM>  the server's RSA public key, pinned (SHOW STATUS LIKE 'Caching_sha2_password_rsa_public_key')
+   *   otherwise                   the key is fetched from the server (fine on a private network: Railway's internal network,
+   *                               or MySQL on the same VPS at 127.0.0.1 — keep MySQL off the public internet)
+   */
+  const transport = process.env.DB_SSL === "true"
+    ? { ssl: { rejectUnauthorized: process.env.DB_SSL_VERIFY !== "false", ...(process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA.replace(/\\n/g, "\n") } : {}) } }
+    : process.env.DB_SERVER_PUBLIC_KEY ? { serverPublicKey: process.env.DB_SERVER_PUBLIC_KEY.replace(/\\n/g, "\n") }
+      : { allowPublicKeyRetrieval: true };
   return {
+    ...transport,
     host: pick(process.env.DB_HOST, process.env.MYSQLHOST, fromUrl.host) || "localhost",
     port: Number(pick(process.env.DB_PORT, process.env.MYSQLPORT, fromUrl.port)) || 3306,
     user: pick(process.env.DB_USER, process.env.MYSQLUSER, fromUrl.user) || "root",
