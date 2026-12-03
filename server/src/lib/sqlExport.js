@@ -12,6 +12,7 @@ import { adminPool } from "../config/db.js";
 import { env } from "../config/env.js";
 
 const q = (name) => "`" + String(name).replace(/`/g, "``") + "`";
+const MAX_STATEMENT = 256 * 1024;   // bytes of rows per INSERT (one larger row — a big photo — still goes alone in its own INSERT)
 // a value as SQL text (JSON columns arrive as objects: written as their JSON text)
 const val = (v) => {
   if (v === null || v === undefined) return "NULL";
@@ -63,8 +64,17 @@ export async function writeSqlDump(out) {
         for (let offset = 0; ; offset += 500) {
           const [rows] = await conn.query(`SELECT * FROM ${q(d.db)}.${q(t)} LIMIT 500 OFFSET ${offset}`);
           if (!rows.length) break;
-          const cols = Object.keys(rows[0]).map(q).join(", ");
-          await write(`INSERT INTO ${q(t)} (${cols}) VALUES\n${rows.map((r) => `(${Object.values(r).map(val).join(", ")})`).join(",\n")};\n`);
+          // INSERTs of at most ~256 KB each (XAMPP / MariaDB accept only 1 MB per statement by default — "server has gone away")
+          const head = `INSERT INTO ${q(t)} (${Object.keys(rows[0]).map(q).join(", ")}) VALUES\n`;
+          let batch = [];
+          let size = 0;
+          for (const r of rows) {
+            const one = `(${Object.values(r).map(val).join(", ")})`;
+            if (batch.length && size + one.length > MAX_STATEMENT) { await write(`${head}${batch.join(",\n")};\n`); batch = []; size = 0; }
+            batch.push(one);
+            size += one.length + 2;
+          }
+          if (batch.length) await write(`${head}${batch.join(",\n")};\n`);
           if (rows.length < 500) break;
         }
         await write("\n");
