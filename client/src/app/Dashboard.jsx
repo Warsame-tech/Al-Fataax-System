@@ -77,7 +77,8 @@ export default function Dashboard() {
   const groups = useVisibleGroups();
   const visible = useVisibleModules();
   const grouped = new Set(groups.flatMap((g) => g.modules));
-  const single = visible.filter((m) => !grouped.has(m.id));   // every module outside the combined buttons keeps its own button
+  // every module outside the combined buttons keeps its own button — except Business overview, shown on the dashboard itself
+  const single = visible.filter((m) => !grouped.has(m.id) && m.id !== "overview");
   const moduleKey = (id) => keyOf(ACTIONS.find((x) => x.to === `/app/m/${id}`)?.id);
   usePageTitle("meta.app");
 
