@@ -108,14 +108,14 @@ router.get("/businesses", ah(async (req, res) => {
   if (type) { where.push("b.business_type = ?"); params.push(type); }
   const [rows] = await pool.query(
     `SELECT b.id, b.name, b.slug, b.owner_name, b.phone, b.email, b.business_type, b.logo_path, b.status, b.created_at, dr.mode db_mode,
-            (SELECT COUNT(*) FROM users u WHERE u.business_id = b.id) users,
+            (SELECT COUNT(*) FROM users u WHERE u.business_id = b.id AND u.deleted_at IS NULL) users,
             (SELECT COUNT(*) FROM sales s WHERE s.business_id = b.id) + (SELECT COUNT(*) FROM invoices i WHERE i.business_id = b.id) transactions,
             (SELECT MAX(created_at) FROM audit_logs a WHERE a.business_id = b.id) last_activity
        FROM businesses b LEFT JOIN database_registry dr ON dr.business_id = b.id WHERE ${where.join(" AND ")} ORDER BY b.created_at DESC LIMIT 500`, params);
   for (const b of rows.filter((x) => x.db_mode === "dedicated" && x.status !== "pending" && x.status !== "provisioning")) {
     try {
       const [[x]] = await withTenant(b.id, (p) => p.query(
-        `SELECT (SELECT COUNT(*) FROM users WHERE business_id = ?) users, (SELECT COUNT(*) FROM sales WHERE business_id = ?) + (SELECT COUNT(*) FROM invoices WHERE business_id = ?) transactions,
+        `SELECT (SELECT COUNT(*) FROM users WHERE business_id = ? AND deleted_at IS NULL) users, (SELECT COUNT(*) FROM sales WHERE business_id = ?) + (SELECT COUNT(*) FROM invoices WHERE business_id = ?) transactions,
                 (SELECT MAX(created_at) FROM audit_logs WHERE business_id = ?) last_activity`, [b.id, b.id, b.id, b.id]));
       Object.assign(b, x);
     } catch (err) { b.unreachable = true; console.error(`Business ${b.id} database not reachable:`, err.code || err.message); }
@@ -136,7 +136,7 @@ router.get("/businesses/:id", ah(async (req, res) => {
   const [users] = await tp.query(
     `SELECT u.id, u.full_name, u.username, u.status, u.last_login_at, r.role, ro.name role_name FROM users u JOIN business_user_roles r ON r.user_id = u.id
        LEFT JOIN roles ro ON ro.id = r.role_id AND ro.business_id = u.business_id
-      WHERE u.business_id = ? ORDER BY r.role = 'owner' DESC, ro.name, u.full_name`, [bid]);
+      WHERE u.business_id = ? AND u.deleted_at IS NULL ORDER BY r.role = 'owner' DESC, ro.name, u.full_name`, [bid]);
   const [[usage]] = await tp.query(
     `SELECT (SELECT COUNT(*) FROM products WHERE business_id = ?) products, (SELECT COUNT(*) FROM customers WHERE business_id = ?) customers,
             (SELECT COUNT(*) FROM sales WHERE business_id = ?) sales, (SELECT COUNT(*) FROM invoices WHERE business_id = ?) invoices,
@@ -304,7 +304,7 @@ router.patch("/business-types/:code", requireAdminPerm("businesses"), ah(async (
 
 /* GET /api/admin/users?q=&status= — every business user (name, username, business, role, last sign-in) — no passwords */
 router.get("/users", ah(async (req, res) => {
-  const where = ["1=1"];
+  const where = ["u.deleted_at IS NULL"];
   const params = [];
   const q = text(req.query.q, 80);
   if (q) { where.push("(u.full_name LIKE ? OR u.username LIKE ? OR u.phone LIKE ? OR b.name LIKE ?)"); params.push(...Array(4).fill(`%${q}%`)); }
@@ -350,6 +350,50 @@ router.post("/admins", requireAdminPerm("admins"), ah(async (req, res) => {
   await adminAudit(pool, { adminId: req.admin.id, action: "admin.admin_created", entity: "platform_admin", entityId: r.id, meta: { username, role }, ip: req.ip });
   res.status(201).json({ id: r.id, username });   // the password is the one the super admin typed: never sent back
 }));
+/*
+ * Business users (Super admin → Users): disable / enable, or delete an account (the owner never — delete the business).
+ * They live in the business's own database (or the central one): withTenant picks it. Through stored procedures only.
+ */
+const USER_PERM = "businesses";
+router.patch("/users/:businessId/:userId", requireAdminPerm(USER_PERM), ah(async (req, res) => {
+  const bid = id(req.params.businessId) || 0, uid = id(req.params.userId) || 0;
+  const status = req.body?.status;
+  if (!["active", "disabled"].includes(status)) throw badRequest({ status: "required" });
+  await withTenant(bid, (p) => sp(p, "sp_user_set_status", [bid, uid, status]));
+  await adminAudit(pool, { adminId: req.admin.id, businessId: bid, action: "admin.user_status", entity: "user", entityId: uid, meta: { status }, ip: req.ip });
+  res.json({ code: "saved" });
+}));
+router.delete("/users/:businessId/:userId", requireAdminPerm(USER_PERM), ah(async (req, res) => {
+  const bid = id(req.params.businessId) || 0, uid = id(req.params.userId) || 0;
+  const u = await withTenant(bid, async (p) => {
+    const [[row]] = await p.query("SELECT id, full_name, username FROM users WHERE id = ? AND business_id = ? AND deleted_at IS NULL", [uid, bid]);
+    if (row) await sp(p, "sp_user_delete", [bid, uid]);
+    return row;
+  });
+  if (!u) return res.status(404).json({ code: "notFound" });
+  await adminAudit(pool, { adminId: req.admin.id, businessId: bid, action: "admin.user_deleted", entity: "user", entityId: uid, meta: { name: u.full_name, username: u.username }, ip: req.ip });
+  res.json({ code: "deleted" });
+}));
+
+/* deleting a super admin (never yourself, never the last active Super Admin) */
+router.delete("/admins/:id", requireAdminPerm("admins"), ah(async (req, res) => {
+  const aid = id(req.params.id) || 0;
+  if (aid === req.admin.id) throw conflict("notYourself");
+  const [[a]] = await pool.query("SELECT id, username FROM v_platform_admins WHERE id = ?", [aid]);
+  if (!a) return res.status(404).json({ code: "notFound" });
+  await sp(pool, "sp_admin_delete", [aid]);
+  await adminAudit(pool, { adminId: req.admin.id, action: "admin.admin_deleted", entity: "platform_admin", entityId: aid, meta: { username: a.username }, ip: req.ip });
+  res.json({ code: "deleted" });
+}));
+
+/* deleting a business type nobody uses */
+router.delete("/business-types/:code", requireAdminPerm("businesses"), ah(async (req, res) => {
+  const code = String(req.params.code || "").slice(0, 40);
+  await sp(pool, "sp_business_type_delete", [code]);
+  await adminAudit(pool, { adminId: req.admin.id, action: "admin.business_type_deleted", meta: { code }, ip: req.ip });
+  res.json({ code: "deleted" });
+}));
+
 router.patch("/admins/:id", requireAdminPerm("admins"), ah(async (req, res) => {
   const aid = id(req.params.id);
   const [[a]] = await pool.query("SELECT id, role, status FROM platform_admins WHERE id = ?", [aid || 0]);

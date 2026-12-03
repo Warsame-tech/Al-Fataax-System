@@ -10,6 +10,7 @@
  *   req.branch = { id (for new records), filterId (null = all), fixed, locationId (selling location), mainId, list }
  */
 import { defaultLocationId } from "./stock.js";
+import { withTx, ensureOwned } from "./http.js";
 
 export const BRANCH_TABLES = ["stock_locations", "sales", "invoices", "purchases", "expenses", "other_income", "cash_sessions",
   "food_orders", "food_tables", "reservations", "employees", "waste_records"];
@@ -65,4 +66,31 @@ export async function branchLocation(db, businessId, branchId) {
     if (b?.sell_location_id) return b.sell_location_id;
   }
   return defaultLocationId(db, businessId);
+}
+
+/**
+ * Creates a branch with its selling location (a new shop location of the same name, or an existing one) in one transaction.
+ * d: { name, code, managerUserId, address, phone, sellLocationId }. actor: { userId?, adminId?, ip? } for the audit log.
+ * Runs on the current request's database (`pool`), so the super admin calls it inside withTenant().
+ */
+export async function createBranch(businessId, d, actor = {}) {
+  const r = await withTx(async (conn) => {
+    await branchesOf(conn, businessId);   // the main branch exists first
+    const [x] = await conn.query("INSERT INTO branches (business_id, name, code, manager_user_id, address, phone) VALUES (?, ?, ?, ?, ?, ?)",
+      [businessId, d.name, d.code || null, d.managerUserId || null, d.address || null, d.phone || null]);
+    let loc = d.sellLocationId;
+    if (loc) {
+      const l = await ensureOwned(conn, "stock_locations", loc, businessId, true);
+      await conn.query("UPDATE stock_locations SET branch_id = ? WHERE id = ?", [x.insertId, l.id]);
+    } else {
+      const [l] = await conn.query("INSERT INTO stock_locations (business_id, name, kind, address, branch_id) VALUES (?, ?, 'shop', ?, ?)", [businessId, d.name, d.address || null, x.insertId]);
+      loc = l.insertId;
+    }
+    await conn.query("UPDATE branches SET sell_location_id = ? WHERE id = ?", [loc, x.insertId]);
+    await conn.query("INSERT INTO audit_logs (business_id, user_id, platform_admin_id, action, entity, entity_id, meta, ip) VALUES (?, ?, ?, 'branch.created', 'branch', ?, ?, ?)",
+      [businessId, actor.userId || null, actor.adminId || null, x.insertId, JSON.stringify(d), actor.ip || null]);
+    return { id: x.insertId, sellLocationId: loc };
+  });
+  forgetBranches(businessId);
+  return r;
 }

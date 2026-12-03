@@ -1045,10 +1045,13 @@ TABLES.push(
 // sessions end when a password is changed / reset (middleware/auth.js, routes/admin.js)
 COLUMNS.push(
   { table: "users", column: "sessions_valid_after", ddl: "ALTER TABLE users ADD COLUMN sessions_valid_after DATETIME NULL" },
-  { table: "platform_admins", column: "sessions_valid_after", ddl: "ALTER TABLE platform_admins ADD COLUMN sessions_valid_after DATETIME NULL" }
+  { table: "platform_admins", column: "sessions_valid_after", ddl: "ALTER TABLE platform_admins ADD COLUMN sessions_valid_after DATETIME NULL" },
+  // deleted accounts stay (their name on old records) but are hidden and cannot sign in
+  { table: "users", column: "deleted_at", ddl: "ALTER TABLE users ADD COLUMN deleted_at DATETIME NULL" },
+  { table: "platform_admins", column: "deleted_at", ddl: "ALTER TABLE platform_admins ADD COLUMN deleted_at DATETIME NULL" }
 );
 
-export const SCHEMA_VERSION = 20261202;
+export const SCHEMA_VERSION = 20261203;
 const VIEWS = {
   platform_users: "SELECT id, username, email, role, status, totp_enabled AS two_factor, last_login_at, created_at FROM platform_admins",
   platform_audit_logs: "SELECT * FROM audit_logs WHERE platform_admin_id IS NOT NULL",

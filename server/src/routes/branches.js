@@ -4,7 +4,7 @@ import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
 import { ah, id, text, optText, withTx, ensureOwned, badRequest, conflict, num, round2, range } from "../lib/http.js";
 import { sp } from "../lib/procs.js";
-import { branchesOf, forgetBranches } from "../lib/branches.js";
+import { branchesOf, forgetBranches, createBranch } from "../lib/branches.js";
 import { checkBranchLimit } from "../lib/platform.js";
 
 /*
@@ -52,23 +52,7 @@ router.post("/", requirePerm("settings.edit"), ah(async (req, res) => {
   await branchesOf(pool, req.business.id);   // the main branch exists first, so it counts
   await checkBranchLimit(pool, req.business.id);   // Faatix may limit the business's branches (lib/platform.js)
   try {
-    const r = await withTx(async (conn) => {
-      await branchesOf(conn, req.business.id);   // the main branch exists first
-      const [x] = await conn.query("INSERT INTO branches (business_id, name, code, manager_user_id, address, phone) VALUES (?, ?, ?, ?, ?, ?)", [req.business.id, d.name, d.code, d.managerUserId, d.address, d.phone]);
-      let loc = d.sellLocationId;
-      if (loc) {
-        const l = await ensureOwned(conn, "stock_locations", loc, req.business.id, true);
-        await conn.query("UPDATE stock_locations SET branch_id = ? WHERE id = ?", [x.insertId, l.id]);
-      } else {
-        const [l] = await conn.query("INSERT INTO stock_locations (business_id, name, kind, address, branch_id) VALUES (?, ?, 'shop', ?, ?)", [req.business.id, d.name, d.address, x.insertId]);
-        loc = l.insertId;
-      }
-      await conn.query("UPDATE branches SET sell_location_id = ? WHERE id = ?", [loc, x.insertId]);
-      await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "branch.created", entity: "branch", entityId: x.insertId, meta: d, ip: req.ip });
-      return { id: x.insertId, sellLocationId: loc };
-    });
-    forgetBranches(req.business.id);
-    res.status(201).json(r);
+    res.status(201).json(await createBranch(req.business.id, d, { userId: req.user.id, ip: req.ip }));
   } catch (err) { throw nameTaken(err); }
 }));
 

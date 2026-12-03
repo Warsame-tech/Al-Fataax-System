@@ -208,6 +208,12 @@ export function AdminsPage({ can }) {
   const change = async (a, patch) => { setError(null); try { await apiRequest(`/api/admin/admins/${a.id}`, { method: "PATCH", body: patch }); d.reload(); } catch (err) { setError(err?.data?.code || "failed"); } };
   const [resetting, setResetting] = useState(null);
   const [done, setDone] = useState(null);
+  const remove = async (a) => {
+    if (!window.confirm(fill(t("ui.del2.adminConfirm"), { name: a.username }))) return;
+    setError(null); setDone(null);
+    try { await apiRequest(`/api/admin/admins/${a.id}`, { method: "DELETE" }); setDone(fill(t("ui.del2.adminDeleted"), { name: a.username })); d.reload(); }
+    catch (err) { setError(err?.data?.code || err?.code || "failed"); }
+  };
   return (
     <div className="page">
       <div className="admin-head"><h1 className="admin-title">{t("ui.admin.menu.admins")}</h1>{can("admins") && <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}><Icon name="plus" /><span>{t("ui.platform.addAdmin")}</span></button>}</div>
@@ -226,7 +232,8 @@ export function AdminsPage({ can }) {
               <td><StatusBadge status={a.status === "active" ? "active" : "disabled"} /></td>
               <td className="row-actions">{can("admins") && !a.me && <>
                 <button type="button" className="btn btn--outline btn--sm" onClick={() => change(a, { status: a.status === "active" ? "disabled" : "active" })}>{t(a.status === "active" ? "ui.platform.disable" : "ui.platform.enable")}</button>
-                <button type="button" className="btn btn--outline btn--sm" onClick={() => { setDone(null); setResetting(a); }}>{t("ui.platform.resetPassword")}</button></>}</td>
+                <button type="button" className="btn btn--outline btn--sm" onClick={() => { setDone(null); setResetting(a); }}>{t("ui.platform.resetPassword")}</button>
+                <button type="button" className="btn btn--danger btn--sm" onClick={() => remove(a)}><Icon name="trash" /><span>{t("ui.common.delete")}</span></button></>}</td>
             </tr>
           ))}</tbody>
         </table></div>

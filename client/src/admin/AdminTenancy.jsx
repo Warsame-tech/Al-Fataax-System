@@ -536,6 +536,15 @@ export function BranchOverview({ can }) {
   const d = useApi("/api/admin/branches-overview");
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState(null);
+  const [adding, setAdding] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const errText = useErrorText();
+  const removeBranch = async (b, x) => {
+    if (!window.confirm(fill(t("ui.del2.branchConfirm"), { name: x.name, business: b.name }))) return;
+    setMsg(null);
+    try { await apiRequest(`/api/admin/businesses/${b.id}/branches/${x.id}`, { method: "DELETE" }); setMsg({ ok: true, text: fill(t("ui.del2.branchDeleted"), { name: x.name }) }); d.reload(); }
+    catch (err) { setMsg({ ok: false, text: errText(err) }); }
+  };
   const rows = useMemo(() => (d.data?.businesses || []).filter((b) => !q || b.name.toLowerCase().includes(q.toLowerCase())), [d.data, q]);
   if (!d.data) return <Loading />;
   return (
@@ -546,6 +555,7 @@ export function BranchOverview({ can }) {
         <SearchBox value={q} onChange={setQ} placeholder={t("ui.tenancy.branches.search")} />
         <span className="muted">{fill(t("ui.tenancy.branches.total"), { n: d.data.totals.branches, b: d.data.totals.businesses })}</span>
       </div>
+      {msg && <p className={`form-status form-status--${msg.ok ? "success" : "error"}`}>{msg.text}</p>}
       {rows.length === 0 ? <EmptyState icon="branch" text={t("ui.common.noResults")} /> : (
         <div className="host-list">
           {rows.map((b) => {
@@ -557,6 +567,7 @@ export function BranchOverview({ can }) {
                   <Link to={`/admin/businesses/${b.id}`}><strong>{b.name}</strong></Link>
                   <span className={`branch-limit${full ? " is-full" : ""}`}>{active} / {b.limit ?? "∞"} <small>{b.limitFrom ? t("ui.tenancy.branches.fromBusiness") : t("ui.tenancy.branches.noLimit")}</small></span>
                   {can("businesses") && <button type="button" className="link-btn" onClick={() => setEdit(b)}>{t("ui.tenancy.branches.setLimit")}</button>}
+                  {can("businesses") && !b.unreachable && <button type="button" className="btn btn--outline btn--sm" disabled={full} title={full ? t("ui.del2.limitReached") : undefined} onClick={() => setAdding(b)}><Icon name="plus" /><span>{t("ui.del2.addBranch")}</span></button>}
                 </header>
                 {b.unreachable ? <p className="slug-bad">{t("ui.tenancy.branches.unreachable")}</p> : (
                   <ul className="branch-rows">
@@ -567,6 +578,7 @@ export function BranchOverview({ can }) {
                           <small className="muted">{[x.manager && `${t("ui.tenancy.branches.manager")}: ${x.manager}`, x.address].filter(Boolean).join(" · ")}</small></span>
                         <span className="branch-rows__num"><b>{x.users}</b><small>{t("ui.tenancy.branches.users")}</small></span>
                         <span className="branch-rows__num"><b>{x.sales30}</b><small>{t("ui.tenancy.branches.sales30")}</small></span>
+                        {can("businesses") && !x.main && <button type="button" className="icon-btn" title={t("ui.del2.deleteBranch")} aria-label={t("ui.del2.deleteBranch")} onClick={() => removeBranch(b, x)}><Icon name="trash" /></button>}
                       </li>
                     ))}
                   </ul>
@@ -577,7 +589,30 @@ export function BranchOverview({ can }) {
         </div>
       )}
       {edit && <BranchLimit business={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); d.reload(); }} />}
+      {adding && <AddBranch business={adding} onClose={() => setAdding(null)} onDone={(name) => { setAdding(null); setMsg({ ok: true, text: fill(t("ui.del2.branchAdded"), { name }) }); d.reload(); }} />}
     </div>
+  );
+}
+
+/* the super admin adds a branch to a business (its own selling location is made with it) */
+function AddBranch({ business, onClose, onDone }) {
+  const { t } = useLanguage();
+  const [f, setF] = useState({ name: "", code: "", address: "", phone: "" });
+  const sub = useSubmit();
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async (e) => { e.preventDefault(); if (await sub.run(() => apiRequest(`/api/admin/businesses/${business.id}/branches`, { method: "POST", body: f }))) onDone(f.name); };
+  return (
+    <Modal title={`${t("ui.del2.addBranch")} · ${business.name}`} onClose={onClose}>
+      <form onSubmit={save} className="form-grid form-grid--2">
+        <Field label={t("ui.common.name")} error={sub.fieldErrors.name}><input className="input" value={f.name} maxLength={100} autoFocus onChange={set("name")} /></Field>
+        <Field label={t("ui.del2.code")}><input className="input" value={f.code} maxLength={20} onChange={set("code")} placeholder="HODAN" /></Field>
+        <Field label={t("ui.common.address")}><input className="input" value={f.address} maxLength={200} onChange={set("address")} /></Field>
+        <Field label={t("ui.common.phone")}><input className="input" value={f.phone} maxLength={30} onChange={set("phone")} /></Field>
+        <p className="muted ff--full">{t("ui.del2.addBranchHelp")}</p>
+        <FormError error={sub.formError?.errors ? null : sub.formError} />
+        <div className="form-actions ff--full"><button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button><button type="submit" className="btn btn--primary" disabled={sub.busy || !f.name.trim()}>{t("ui.common.save")}</button></div>
+      </form>
+    </Modal>
   );
 }
 

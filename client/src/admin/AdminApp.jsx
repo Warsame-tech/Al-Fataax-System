@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, use
 import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../services/api.js";
-import { useApi, useSubmit, Field, FormError, Loading, EmptyState, StatusBadge, SearchBox, ReasonModal, Modal, ActionMenu } from "../app/ui.jsx";
+import { useApi, useSubmit, Field, FormError, Loading, EmptyState, StatusBadge, SearchBox, ReasonModal, Modal, ActionMenu, useErrorText } from "../app/ui.jsx";
 import { date, fill } from "../app/format.js";
 import usePageTitle from "../hooks/usePageTitle.js";
 import logo from "../assets/faatix-logo.png";
@@ -472,6 +472,11 @@ function BusinessTypes({ can }) {
     if (await sub.run(() => apiRequest("/api/admin/business-types", { method: "POST", body: { name } }))) { setName(""); types.reload(); }
   };
   const toggle = async (x) => { await apiRequest(`/api/admin/business-types/${x.type}`, { method: "PATCH", body: { isActive: !x.active } }); types.reload(); };
+  const removeType = async (x) => {
+    if (!window.confirm(fill(t("ui.del2.typeConfirm"), { name: types.name(x.type) }))) return;
+    try { await apiRequest(`/api/admin/business-types/${x.type}`, { method: "DELETE" }); types.reload(); }
+    catch (err) { window.alert(t(`ui.errors.${err?.code || "failed"}`)); }
+  };
   return (
     <div className="page">
       <h1 className="admin-title">{t("ui.admin.menu.types")}</h1>
@@ -499,7 +504,8 @@ function BusinessTypes({ can }) {
                 <ActionMenu title={types.name(x.type)} items={[
                   x.count > 0 && { label: t("ui.admin.view"), icon: "eye", to: `/admin/businesses?type=${encodeURIComponent(x.type)}` },
                   can("businesses") && !x.unlisted && !x.builtIn && { label: t("ui.types.rename"), icon: "pencil", onClick: () => setEditing(x) },
-                  can("businesses") && !x.unlisted && { label: t(x.active ? "ui.types.switchOff" : "ui.types.switchOn"), icon: x.active ? "eye-off" : "eye", onClick: () => toggle(x) }
+                  can("businesses") && !x.unlisted && { label: t(x.active ? "ui.types.switchOff" : "ui.types.switchOn"), icon: x.active ? "eye-off" : "eye", onClick: () => toggle(x) },
+                  can("businesses") && !x.unlisted && x.count === 0 && { label: t("ui.common.delete"), icon: "trash", danger: true, onClick: () => removeType(x) }
                 ]} />
               </td>
             </tr>
@@ -535,20 +541,36 @@ function Users() {
   const [q, setQ] = useState("");
   const d = useApi(`/api/admin/users?${new URLSearchParams({ q, status })}`);
   const rows = d.data?.users || [];
+  const me = useApi("/api/admin/me");
+  const canManage = me.data?.admin?.permissions?.includes("businesses");
+  const [msg, setMsg] = useState(null);
+  const errText = useErrorText();
+  const act = async (u, method, body, okKey) => {
+    if (method === "DELETE" && !window.confirm(fill(t("ui.del2.userConfirm"), { name: u.name, business: u.business }))) return;
+    setMsg(null);
+    try { await apiRequest(`/api/admin/users/${u.businessId}/${u.id}`, { method, body }); setMsg({ ok: true, text: fill(t(okKey), { name: u.name }) }); d.reload(); }
+    catch (err) { setMsg({ ok: false, text: errText(err) }); }
+  };
   return (
     <div className="page">
       <h1 className="admin-title">{t(`ui.admin.menu.${status === "disabled" ? "disabledUsers" : "allUsers"}`)}</h1>
       <div className="toolbar"><SearchBox value={q} onChange={setQ} /></div>
+      {msg && <p className={`form-status form-status--${msg.ok ? "success" : "error"}`}>{msg.text}</p>}
       {!d.data ? <Loading /> : rows.length === 0 ? <EmptyState text={t("ui.common.noResults")} /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>{t("ui.common.name")}</th><th>{t("ui.admin.username")}</th><th>{t("ui.admin.businessUser")}</th><th>{t("ui.admin.role")}</th><th>{t("ui.admin.lastLogin")}</th><th>{t("ui.common.status")}</th></tr></thead>
+          <thead><tr><th>{t("ui.common.name")}</th><th>{t("ui.admin.username")}</th><th>{t("ui.admin.businessUser")}</th><th>{t("ui.admin.role")}</th><th>{t("ui.admin.lastLogin")}</th><th>{t("ui.common.status")}</th><th /></tr></thead>
           <tbody>{rows.map((u) => (
-            <tr key={u.id}>
+            <tr key={`${u.businessId}-${u.id}`}>
               <td><strong>{u.name}</strong>{u.phone && <small className="cell-sub">{u.phone}</small>}</td><td>{u.username}</td>
               <td><Link to={`/admin/businesses/${u.businessId}`}>{u.business}</Link></td>
               <td>{u.role === "owner" ? t("app.roles.owner") : u.role}</td>
               <td>{u.lastLoginAt ? date(u.lastLoginAt, lang, true) : t("ui.admin.never")}</td>
               <td><StatusBadge status={u.status} /></td>
+              <td>{canManage && u.role !== "owner" && <ActionMenu title={u.name} items={[
+                u.status === "active" ? { label: t("ui.platform.disable"), icon: "lock", onClick: () => act(u, "PATCH", { status: "disabled" }, "ui.del2.userDisabled") }
+                  : { label: t("ui.platform.enable"), icon: "check", onClick: () => act(u, "PATCH", { status: "active" }, "ui.del2.userEnabled") },
+                { label: t("ui.common.delete"), icon: "trash", danger: true, onClick: () => act(u, "DELETE", undefined, "ui.del2.userDeleted") }
+              ]} />}</td>
             </tr>
           ))}</tbody>
         </table></div>

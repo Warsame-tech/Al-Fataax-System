@@ -31,6 +31,8 @@ import { env } from "../config/env.js";
 import { SCHEMA_VERSION } from "../config/migrate.js";
 import { ah, id, text, optText, num, badRequest, conflict } from "../lib/http.js";
 import { sp } from "../lib/procs.js";
+import { branchesOf, createBranch, forgetBranches } from "../lib/branches.js";
+import { checkBranchLimit } from "../lib/platform.js";
 import { requireAdminPerm, adminAudit, platformSettings, adminCan } from "../lib/platform.js";
 const ADMIN_LOGO = ["businesses", "provision"];
 import { withTenant, registryOf, forgetSlugs, mirrorToTenant, forgetTenant } from "../lib/tenancy.js";
@@ -428,6 +430,36 @@ export function tenancyRoutes(router) {
     if (r.error) throw conflict(r.error, r.detail ? { detail: r.detail } : undefined);
     await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.business_delete_reason", meta: { name: r.name, reason }, ip: req.ip });
     res.json({ code: "deleted", backup: r.backup, warnings: r.warnings });
+  }));
+
+  /*
+   * POST   /businesses/:id/branches { name, code?, address?, phone? }   adds a branch (within the business's branch limit)
+   * DELETE /businesses/:id/branches/:branchId                          only a branch with nothing recorded in it (sp_branch_delete)
+   */
+  router.post("/businesses/:id/branches", requireAdminPerm("businesses"), ah(async (req, res) => {
+    const bid = id(req.params.id) || 0;
+    const [[b]] = await db.query("SELECT id, status FROM businesses WHERE id = ?", [bid]);
+    if (!b) return res.status(404).json({ code: "notFound" });
+    if (["pending", "provisioning"].includes(b.status)) throw conflict("notProvisioned");
+    const d = { name: text(req.body?.name, 100), code: optText(req.body?.code, 20)?.toUpperCase().replace(/[^A-Z0-9_-]/g, "") || null,
+      address: optText(req.body?.address, 200), phone: optText(req.body?.phone, 30) };
+    if (!d.name) throw badRequest({ name: "required" });
+    try {
+      const r = await withTenant(bid, async (p) => {
+        await branchesOf(p, bid);
+        await checkBranchLimit(p, bid);
+        return createBranch(bid, d, { adminId: req.admin.id, ip: req.ip });
+      });
+      await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.branch_added", entity: "branch", entityId: r.id, meta: { name: d.name }, ip: req.ip });
+      res.status(201).json(r);
+    } catch (err) { if (err.code === "ER_DUP_ENTRY") throw badRequest({ name: "branchNameTaken" }); throw err; }
+  }));
+  router.delete("/businesses/:id/branches/:branchId", requireAdminPerm("businesses"), ah(async (req, res) => {
+    const bid = id(req.params.id) || 0, brId = id(req.params.branchId) || 0;
+    await withTenant(bid, (p) => sp(p, "sp_branch_delete", [bid, brId]));
+    forgetBranches(bid);
+    await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.branch_deleted", entity: "branch", entityId: brId, ip: req.ip });
+    res.json({ code: "deleted" });
   }));
 
   router.patch("/businesses/:id/branch-limit", requireAdminPerm("businesses"), ah(async (req, res) => {

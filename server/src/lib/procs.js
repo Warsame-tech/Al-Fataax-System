@@ -9,7 +9,7 @@
 import { pool } from "../config/db.js";
 import { HttpError } from "./http.js";
 
-const CONFLICTS = new Set(["ownerAllBranches", "roleInUse", "lastOwner", "ownerExists", "auditImmutable"]);
+const CONFLICTS = new Set(["ownerAllBranches", "roleInUse", "lastOwner", "ownerExists", "auditImmutable", "ownerProtected", "mainBranch", "branchHasStaff", "branchInUse", "typeInUse"]);
 
 /** A database refusal → the API's answer; anything else is returned unchanged. */
 export function procError(e) {

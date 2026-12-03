@@ -28,7 +28,7 @@ const ADMIN_ROLE_LIST = `(${Object.keys(ADMIN_ROLES).map(lit).join(",")})`;
 const OWNER_ONLY_CHECK = OWNER_ONLY.map((p) => `IF JSON_CONTAINS(p_permissions, JSON_QUOTE(${lit(p)})) THEN ${err("forbidden:permissions")}; END IF;`).join("\n    ");
 
 const bizExists = `IF NOT EXISTS (SELECT 1 FROM businesses WHERE id = p_business_id) THEN ${err("notFound")}; END IF;`;
-const userOfBiz = `IF NOT EXISTS (SELECT 1 FROM users WHERE id = p_user_id AND business_id = p_business_id) THEN ${err("notFound")}; END IF;`;
+const userOfBiz = `IF NOT EXISTS (SELECT 1 FROM users WHERE id = p_user_id AND business_id = p_business_id AND deleted_at IS NULL) THEN ${err("notFound")}; END IF;`;
 const permsValid = `IF p_permissions IS NULL OR NOT JSON_VALID(p_permissions) OR JSON_TYPE(p_permissions) <> 'ARRAY' THEN ${err("validation:permissions")}; END IF;
     ${OWNER_ONLY_CHECK}`;
 
@@ -248,6 +248,62 @@ const BUSINESS_PROCS = {
     UPDATE businesses SET name = p_name, owner_name = p_owner_name, email = p_email, phone = p_phone, business_type = p_type, address = p_address,
            logo_path = p_logo_path, status = p_status, slug = p_slug
      WHERE id = p_business_id;
+  END`,
+
+  /*
+   * Deleting a staff account: it can no longer sign in and disappears from every list, but the records it made (sales,
+   * stock movements …) keep its name — the row stays, marked deleted, its username freed (deleted_<id>_<name>).
+   * The owner is never deleted (delete the business instead).
+   */
+  sp_user_delete: `(IN p_business_id INT UNSIGNED, IN p_user_id INT UNSIGNED)
+  BEGIN
+    ${userOfBiz}
+    IF EXISTS (SELECT 1 FROM business_user_roles WHERE business_id = p_business_id AND user_id = p_user_id AND role = 'owner') THEN ${err("ownerProtected")}; END IF;
+    UPDATE users SET status = 'disabled', deleted_at = UTC_TIMESTAMP(), sessions_valid_after = UTC_TIMESTAMP(), email = NULL,
+           username = LEFT(CONCAT('deleted_', id, '_', username), 60)
+     WHERE id = p_user_id AND business_id = p_business_id;
+    DELETE FROM user_branch_access WHERE business_id = p_business_id AND user_id = p_user_id;
+    UPDATE branches SET manager_user_id = NULL WHERE business_id = p_business_id AND manager_user_id = p_user_id;
+  END`,
+
+  /*
+   * Deleting a branch: only when nothing was ever recorded in it (no sales, invoices, stock, staff …) — otherwise it is
+   * switched off instead, so the history stays right. Never the main branch. Its own stock locations go with it.
+   */
+  sp_branch_delete: `(IN p_business_id INT UNSIGNED, IN p_branch_id INT UNSIGNED)
+  BEGIN
+    DECLARE v_main TINYINT;
+    DECLARE v_done INT DEFAULT 0;
+    DECLARE v_table VARCHAR(64);
+    DECLARE v_column VARCHAR(64);
+    DECLARE refs CURSOR FOR
+      SELECT c.TABLE_NAME, c.COLUMN_NAME FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
+       WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE' AND c.COLUMN_NAME IN ('branch_id', 'location_id', 'sell_location_id')
+         AND c.TABLE_NAME NOT IN ('branches', 'stock_locations', 'user_branch_access', 'business_user_roles');
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
+    SELECT is_main INTO v_main FROM branches WHERE id = p_branch_id AND business_id = p_business_id;
+    IF v_main IS NULL THEN ${err("notFound")}; END IF;
+    IF v_main = 1 THEN ${err("mainBranch")}; END IF;
+    IF EXISTS (SELECT 1 FROM business_user_roles WHERE business_id = p_business_id AND branch_id = p_branch_id)
+       OR EXISTS (SELECT 1 FROM user_branch_access WHERE business_id = p_business_id AND branch_id = p_branch_id) THEN ${err("branchHasStaff")}; END IF;
+    SET @fx_branch = p_branch_id;
+    OPEN refs;
+    scan: LOOP
+      FETCH refs INTO v_table, v_column;
+      IF v_done = 1 THEN LEAVE scan; END IF;
+      IF v_column = 'branch_id' THEN
+        SET @fx_sql = CONCAT('SELECT COUNT(*) INTO @fx_n FROM \`', v_table, '\` WHERE branch_id = ?');
+      ELSE
+        SET @fx_sql = CONCAT('SELECT COUNT(*) INTO @fx_n FROM \`', v_table, '\` WHERE \`', v_column, '\` IN (SELECT id FROM stock_locations WHERE branch_id = ?)');
+      END IF;
+      PREPARE fx_stmt FROM @fx_sql;
+      EXECUTE fx_stmt USING @fx_branch;
+      DEALLOCATE PREPARE fx_stmt;
+      IF @fx_n > 0 THEN CLOSE refs; ${err("branchInUse")}; END IF;
+    END LOOP;
+    CLOSE refs;
+    DELETE FROM branches WHERE id = p_branch_id AND business_id = p_business_id;
+    DELETE FROM stock_locations WHERE business_id = p_business_id AND branch_id = p_branch_id;
   END`
 };
 
@@ -268,7 +324,7 @@ const CORE_PROCS = {
   BEGIN
     DECLARE v_role VARCHAR(20);
     DECLARE v_status VARCHAR(10);
-    SELECT role, status INTO v_role, v_status FROM platform_admins WHERE id = p_admin_id;
+    SELECT role, status INTO v_role, v_status FROM platform_admins WHERE id = p_admin_id AND deleted_at IS NULL;
     IF v_role IS NULL THEN ${err("notFound")}; END IF;
     IF p_role NOT IN ${ADMIN_ROLE_LIST} OR p_status NOT IN ${USER_STATUS} THEN ${err("validation:role")}; END IF;
     IF v_role = 'owner' AND v_status = 'active' AND (p_role <> 'owner' OR p_status <> 'active')
@@ -295,6 +351,27 @@ const CORE_PROCS = {
     IF p_secret IS NOT NULL AND p_secret NOT REGEXP '^[A-Z2-7]{16,64}$' THEN ${err("validation:secret")}; END IF;
     IF p_enabled = 1 AND p_secret IS NULL THEN ${err("validation:secret")}; END IF;
     UPDATE platform_admins SET totp_secret = p_secret, totp_enabled = IF(p_enabled = 1, 1, 0) WHERE id = p_admin_id;
+  END`,
+
+  /* deleting a super admin: signed out, cannot sign in, gone from the list; the history keeps the name. Never the last active Super Admin. */
+  sp_admin_delete: `(IN p_admin_id INT UNSIGNED)
+  BEGIN
+    DECLARE v_role VARCHAR(20);
+    DECLARE v_status VARCHAR(10);
+    SELECT role, status INTO v_role, v_status FROM platform_admins WHERE id = p_admin_id AND deleted_at IS NULL;
+    IF v_role IS NULL THEN ${err("notFound")}; END IF;
+    IF v_role = 'owner' AND v_status = 'active' AND (SELECT COUNT(*) FROM platform_admins WHERE role = 'owner' AND status = 'active' AND deleted_at IS NULL) <= 1 THEN ${err("lastOwner")}; END IF;
+    UPDATE platform_admins SET status = 'disabled', deleted_at = UTC_TIMESTAMP(), sessions_valid_after = UTC_TIMESTAMP(), email = NULL,
+           totp_enabled = 0, totp_secret = NULL, username = LEFT(CONCAT('deleted_', id, '_', username), 60)
+     WHERE id = p_admin_id;
+  END`,
+
+  /* a business type nobody uses any more */
+  sp_business_type_delete: `(IN p_code VARCHAR(40))
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM business_types WHERE code = p_code) THEN ${err("notFound")}; END IF;
+    IF EXISTS (SELECT 1 FROM businesses WHERE business_type = p_code) THEN ${err("typeInUse")}; END IF;
+    DELETE FROM business_types WHERE code = p_code;
   END`,
 
   sp_admin_touch_login: `(IN p_admin_id INT UNSIGNED)
@@ -342,7 +419,8 @@ const BUSINESS_VIEWS = {
   v_user_accounts: `SELECT u.id, u.business_id, u.full_name, u.username, u.email, u.phone, u.status, u.language, u.last_login_at, u.created_at,
       r.role, r.role_id, r.branch_id, ro.name AS role_name
     FROM users u JOIN business_user_roles r ON r.user_id = u.id AND r.business_id = u.business_id
-    LEFT JOIN roles ro ON ro.id = r.role_id AND ro.business_id = u.business_id`,
+    LEFT JOIN roles ro ON ro.id = r.role_id AND ro.business_id = u.business_id
+    WHERE u.deleted_at IS NULL`,
   // receipts per business and month (dashboards, platform reports)
   v_sales_monthly: `SELECT business_id, DATE_FORMAT(sold_at, '%Y-%m') AS month, COUNT(*) AS sales, SUM(total) AS total FROM sales GROUP BY business_id, DATE_FORMAT(sold_at, '%Y-%m')`,
   // roles with how many staff hold them
@@ -352,7 +430,7 @@ const BUSINESS_VIEWS = {
 };
 const CORE_VIEWS = {
   // super admins without password hashes or two-step secrets
-  v_platform_admins: `SELECT id, username, email, role, status, totp_enabled, last_login_at, created_at FROM platform_admins`,
+  v_platform_admins: `SELECT id, username, email, role, status, totp_enabled, last_login_at, created_at FROM platform_admins WHERE deleted_at IS NULL`,
   // what each business paid, month by month
   v_business_payment_months: `SELECT business_id, period_month, SUM(amount) AS total, COUNT(*) AS payments, MAX(paid_on) AS last_paid FROM business_payments GROUP BY business_id, period_month`,
   // the audit trail with names (super admin → Activity log)

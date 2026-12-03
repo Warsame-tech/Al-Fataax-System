@@ -50,6 +50,8 @@ Business databases (central + each own database):
 | sp_user_set_role | staff role (never the owner's); role must belong to the business |
 | sp_user_set_branches | own branch + extra branches, all checked to belong to the business; owner always all branches |
 | sp_role_create, sp_role_update, sp_role_delete, sp_roles_link_templates | roles; permissions must be a JSON list and may **never** contain owner-only permissions; a role in use cannot be deleted |
+| sp_user_delete | deletes a staff account (never the owner): signed out, hidden, username freed; its past records keep its name |
+| sp_branch_delete | deletes a branch only when nothing was recorded in it and no staff work there; never the main branch |
 | sp_business_create, sp_business_update_profile, sp_business_set_logo, sp_business_set_status, sp_business_set_slug, sp_business_set_branch_limit, sp_business_sign_out_all, sp_business_sync | the business row: the business itself can change only its profile — never its status, slug, limits or sessions |
 
 Central database only:
@@ -58,6 +60,8 @@ Central database only:
 | --- | --- |
 | sp_admin_create, sp_admin_update | super admins; there is always at least one active Super Admin; a role / status change ends that admin's sessions |
 | sp_admin_set_password, sp_admin_set_2fa, sp_admin_touch_login | password (optionally resets two-step and ends sessions), two-step secret, last sign-in |
+| sp_admin_delete | deletes a super admin (never the last active Super Admin): signed out, hidden, history keeps the name |
+| sp_business_type_delete | deletes a business type no business uses |
 | sp_payment_create, sp_payment_delete | business payments (month format, amount > 0, method, date, business must exist) |
 
 Triggers: `trg_audit_logs_no_update`, `trg_audit_logs_no_delete` — the audit log cannot be changed or deleted, not even
