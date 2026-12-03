@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Icon from "../components/Icon.jsx";
-import { SUPPORTED, useLanguage } from "../i18n/LanguageContext.jsx";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../services/api.js";
 import { useApi, useSubmit, Field, FormError, Loading, EmptyState, StatusBadge, SearchBox, ReasonModal, Modal, ActionMenu } from "../app/ui.jsx";
 import { date, fill } from "../app/format.js";
@@ -95,7 +95,7 @@ function AdminSignIn({ onDone }) {
 }
 
 function AdminShell({ onSignOut }) {
-  const { t, lang, setLang } = useLanguage();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const me = useApi("/api/admin/me");
   const [menuOpen, setMenuOpen] = useState(false);   // phones: the sidebar slides in
@@ -111,10 +111,8 @@ function AdminShell({ onSignOut }) {
         <div className="app-bar__inner">
           <button type="button" className="admin-burger" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-controls="admin-side" aria-label={t("ui.admin.menu.menu")}><Icon name={menuOpen ? "x" : "grid"} /></button>
           <Link to="/admin" className="app-bar__brand"><img src={logo} alt="Faatix" /></Link>
-          <span className="admin-badge"><Icon name="shield-check" />{t("ui.admin.title")}</span>
           <div className="app-bar__actions">
             <Link to="/admin/account" className="admin-who" title={t("ui.admin.menu.account")}><Icon name="user" /><span>{admin.username}<small>{t(`ui.platform.roles.${admin.role}`)}</small></span></Link>
-            <div className="lang-switch" role="group">{SUPPORTED.map((c) => <button key={c} type="button" aria-pressed={lang === c} onClick={() => setLang(c)}>{c.toUpperCase()}</button>)}</div>
             <button type="button" className="app-signout" onClick={signOut}><Icon name="log-out" /><span>{t("ui.admin.signOut")}</span></button>
           </div>
         </div>
@@ -166,7 +164,7 @@ function AdminSidebar({ can }) {
   const menu = MENU.map((m) => (m.group ? { ...m, items: m.items.filter((i) => !i.perm || can(i.perm)) } : m))
     .filter((m) => (m.group ? m.items.length : !m.perm || can(m.perm)));
   const here = menu.find((m) => m.group && m.items.some((i) => isCurrent(i.to)))?.group;
-  const [open, setOpen] = useState(() => new Set(here ? [here] : ["business"]));
+  const [open, setOpen] = useState(() => new Set(MENU.filter((m) => m.group).map((m) => m.group)));   // every group open at first
   useEffect(() => { if (here) setOpen((o) => new Set([...o, here])); }, [here]);
   const toggle = (g) => setOpen((o) => { const n = new Set(o); if (n.has(g)) n.delete(g); else n.add(g); return n; });
   const link = (i, sub = false) => (
