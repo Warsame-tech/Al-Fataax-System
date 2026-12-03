@@ -205,6 +205,7 @@ function Health() {
 const STATUSES = ["pending", "provisioning", "active", "suspended", "expired", "archived", "deactivated"];
 function Businesses() {
   const { t, lang } = useLanguage();
+  const [deleting, setDeleting] = useState(null);
   const types = useBusinessTypes();
   const me = useApi("/api/admin/me");
   const canRegister = me.data?.admin?.permissions?.includes("provision");
@@ -229,7 +230,7 @@ function Businesses() {
       </div>
       {list.loading && !list.data ? <Loading /> : rows.length === 0 ? <EmptyState text={t("ui.common.noResults")} /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>{t("ui.admin.businessUser")}</th><th>{t("ui.admin.owner")}</th><th>{t("ui.common.phone")}</th><th>{t("ui.admin.registered")}</th><th className="num">{t("ui.admin.users")}</th><th className="num">{t("ui.admin.transactions")}</th><th>{t("ui.common.status")}</th></tr></thead>
+          <thead><tr><th>{t("ui.admin.businessUser")}</th><th>{t("ui.admin.owner")}</th><th>{t("ui.common.phone")}</th><th>{t("ui.admin.registered")}</th><th className="num">{t("ui.admin.users")}</th><th className="num">{t("ui.admin.transactions")}</th><th>{t("ui.common.status")}</th><th /></tr></thead>
           <tbody>
             {rows.map((b) => (
               <tr key={b.id}>
@@ -237,11 +238,16 @@ function Businesses() {
                 <td>{b.owner}</td><td>{b.phone}</td><td>{date(b.createdAt, lang)}</td>
                 {b.unreachable ? <td colSpan={2} className="slug-bad" title={t("ui.admin.dbUnreachableHelp")}><Icon name="alert" /> {t("ui.admin.dbUnreachable")}</td> : <><td className="num">{b.users}</td><td className="num">{b.transactions}</td></>}
                 <td><StatusBadge status={b.status} /></td>
+                <td><ActionMenu title={b.name} items={[
+                  { label: t("ui.admin.view"), icon: "eye", to: `/admin/businesses/${b.id}` },
+                  me.data?.admin?.permissions?.includes("businesses") && { label: t("ui.del.action"), icon: "trash", danger: true, onClick: () => setDeleting(b) }
+                ]} /></td>
               </tr>
             ))}
           </tbody>
         </table></div>
       )}
+      {deleting && <DeleteBusiness business={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); list.reload(); }} />}
     </div>
   );
 }
@@ -253,6 +259,7 @@ function Businesses() {
 function BusinessDetail({ can }) {
   const { id } = useParams();
   const { t, lang } = useLanguage();
+  const navigate = useNavigate();
   const types = useBusinessTypes();
   const d = useApi(`/api/admin/businesses/${id}`);
   const [modal, setModal] = useState(null);   // suspended | deactivated | expired | archived | edit | ownerPassword | branches
@@ -293,7 +300,9 @@ function BusinessDetail({ can }) {
             b.status === "active" && { label: t("ui.admin.suspend"), icon: "lock", danger: true, onClick: () => setModal("suspended") },
             !["expired", "archived", "deactivated"].includes(b.status) && { label: t("ui.tenancy.detail.expire"), icon: "clock", onClick: () => setModal("expired") },
             b.status !== "archived" && { label: t("ui.tenancy.detail.archive"), icon: "archive", onClick: () => setModal("archived") },
-            b.status !== "deactivated" && { label: t("ui.admin.deactivate"), icon: "x", danger: true, onClick: () => setModal("deactivated") }
+            b.status !== "deactivated" && { label: t("ui.admin.deactivate"), icon: "x", danger: true, onClick: () => setModal("deactivated") },
+            { divider: true },
+            { label: t("ui.del.action"), icon: "trash", danger: true, onClick: () => setModal("delete") }
           ]} />}
         </div>
         {msg && <p className="form-status form-status--success">{msg}</p>}
@@ -340,8 +349,60 @@ function BusinessDetail({ can }) {
       {["suspended", "deactivated", "expired", "archived"].includes(modal) && <ReasonModal title={modal === "expired" ? t("ui.tenancy.detail.expire") : modal === "archived" ? t("ui.tenancy.detail.archive") : t(`ui.admin.${modal === "suspended" ? "suspend" : "deactivate"}`)} help={t("ui.admin.reasonRequired")} confirmLabel={t("ui.common.confirm")}
         onConfirm={(reason) => setStatus(modal, reason)} onClose={() => setModal(null)} />}
       {modal === "edit" && <EditBusiness business={b} onClose={() => setModal(null)} onDone={close} />}
+      {modal === "delete" && <DeleteBusiness business={b} onClose={() => setModal(null)} onDone={() => navigate("/admin/businesses")} />}
       {shown && <ShownOnce title={shown.title} username={shown.username} password={shown.password} onClose={() => setShown(null)} />}
     </div>
+  );
+}
+
+/*
+ * Deleting a business for good: the exact name must be typed and a reason given. The server makes a backup first;
+ * if the backup cannot be made (e.g. its database is broken) the window says so and offers "delete without a backup".
+ */
+function DeleteBusiness({ business: b, onClose, onDone }) {
+  const { t } = useLanguage();
+  const [f, setF] = useState({ confirmName: "", reason: "", withoutBackup: false });
+  const [needNoBackup, setNeedNoBackup] = useState(null);   // the backup error, once it failed
+  const [done, setDone] = useState(null);
+  const sub = useSubmit();
+  const save = async (e) => {
+    e.preventDefault();
+    const r = await sub.run(() => apiRequest(`/api/admin/businesses/${b.id}`, { method: "DELETE", body: f }));
+    if (r) setDone(r);
+  };
+  const code = sub.formError?.code || sub.formError?.data?.code;
+  useEffect(() => { if (code === "backupFailed") setNeedNoBackup(sub.formError?.detail || sub.formError?.data?.detail || "—"); }, [code, sub.formError]);
+  if (done) return (
+    <Modal title={t("ui.del.doneTitle")} onClose={onDone}>
+      <p>{fill(t("ui.del.done"), { name: b.name })}</p>
+      <p className="muted">{done.backup ? fill(t("ui.del.backupKept"), { file: done.backup }) : t("ui.del.noBackup")}</p>
+      {done.warnings?.length > 0 && <p className="form-status form-status--error">{done.warnings.join(" · ")}</p>}
+      <div className="form-actions"><button type="button" className="btn btn--primary" onClick={onDone}>{t("ui.common.close")}</button></div>
+    </Modal>
+  );
+  return (
+    <Modal title={fill(t("ui.del.title"), { name: b.name })} onClose={onClose}>
+      <form onSubmit={save} className="form-grid">
+        <p className="form-status form-status--error"><Icon name="alert" /> {t("ui.del.warning")}</p>
+        <Field label={t("ui.del.reason")} error={sub.fieldErrors.reason}><input className="input" value={f.reason} maxLength={300} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
+        <Field label={fill(t("ui.del.typeName"), { name: b.name })} error={sub.fieldErrors.confirmName}>
+          <input className="input" value={f.confirmName} autoComplete="off" onChange={(e) => setF({ ...f, confirmName: e.target.value })} placeholder={b.name} />
+        </Field>
+        {needNoBackup && (
+          <div className="ff">
+            <p className="form-status form-status--error">{fill(t("ui.del.backupFailed"), { error: needNoBackup })}</p>
+            <label className="check-row"><input type="checkbox" checked={f.withoutBackup} onChange={(e) => setF({ ...f, withoutBackup: e.target.checked })} /> {t("ui.del.withoutBackup")}</label>
+          </div>
+        )}
+        {code !== "backupFailed" && <FormError error={sub.formError} />}
+        <div className="form-actions">
+          <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button>
+          <button type="submit" className="btn btn--danger" disabled={sub.busy || f.confirmName.trim() !== b.name.trim() || !f.reason.trim() || (needNoBackup && !f.withoutBackup)}>
+            <Icon name="trash" /><span>{sub.busy ? t("ui.del.deleting") : t("ui.del.button")}</span>
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

@@ -37,7 +37,7 @@ import { withTenant, registryOf, forgetSlugs, mirrorToTenant, forgetTenant } fro
 import { slugify, slugProblem, freeSlug } from "../lib/slugs.js";
 import { runJob, dbNameFor, migrateBusinessDb, migrateAllBusinessDbs } from "../lib/provisioning.js";
 import { makeBackup, backupPath, BACKUP_DIR } from "../lib/backups.js";
-import { startMove } from "../lib/provisioning.js";
+import { startMove, deleteBusiness } from "../lib/provisioning.js";
 import { SWITCHABLE, forgetModules } from "../lib/modules.js";
 import { imageUpload, imageType, saveImage, removeImage } from "../lib/files.js";
 
@@ -407,6 +407,27 @@ export function tenancyRoutes(router) {
           manager: x.manager, users: num(x.users), sales30: num(x.sales30) })), unreachable: branches === null });
     }
     res.json({ businesses: out, totals: { businesses: out.length, branches: out.reduce((a, b) => a + (b.branches?.filter((x) => x.active).length || 0), 0) } });
+  }));
+
+  /*
+   * DELETE /businesses/:id { confirmName, reason, withoutBackup? } — deletes the business for good (lib/provisioning.js deleteBusiness):
+   * the exact business name must be typed, a reason given; a backup is made first (409 backupFailed if it cannot be made,
+   * unless withoutBackup is true). The audit log and the backup stay.
+   */
+  router.delete("/businesses/:id", requireAdminPerm("businesses"), ah(async (req, res) => {
+    const bid = id(req.params.id) || 0;
+    const [[b]] = await db.query("SELECT id, name FROM businesses WHERE id = ?", [bid]);
+    if (!b) return res.status(404).json({ code: "notFound" });
+    const reason = text(req.body?.reason, 300);
+    const e = {};
+    if (String(req.body?.confirmName || "").trim() !== b.name.trim()) e.confirmName = "nameMismatch";
+    if (!reason) e.reason = "required";
+    if (Object.keys(e).length) throw badRequest(e);
+    const r = await deleteBusiness(bid, { adminId: req.admin.id, withoutBackup: req.body?.withoutBackup === true });
+    if (r.error === "notFound") return res.status(404).json({ code: "notFound" });
+    if (r.error) throw conflict(r.error, r.detail ? { detail: r.detail } : undefined);
+    await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.business_delete_reason", meta: { name: r.name, reason }, ip: req.ip });
+    res.json({ code: "deleted", backup: r.backup, warnings: r.warnings });
   }));
 
   router.patch("/businesses/:id/branch-limit", requireAdminPerm("businesses"), ah(async (req, res) => {

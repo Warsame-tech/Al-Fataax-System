@@ -357,3 +357,72 @@ export async function startMove(businessId, adminId) {
 export async function recoverJobs() {
   await corePool.query("UPDATE provisioning_jobs SET status = 'failed', error = 'Interrupted (server restarted)' WHERE status = 'running'");
 }
+
+/* =====================================================================================================
+ * Deleting a business (Super admin → Businesses → Delete). Runs with the ADMIN account. Cannot be undone, so:
+ *   1. a backup of the business is made first (refused if it fails, unless the super admin explicitly allows it —
+ *      e.g. a business whose own database is already broken or was never created);
+ *   2. every row of the business in the central database goes, in one transaction (its business row, users, roles,
+ *      registry, modules, domains, notes, support, payments …) — the audit log and the backup records are KEPT;
+ *   3. then its own database and its MySQL account are dropped (only a database named faatix_…_db, never the central one).
+ * ===================================================================================================== */
+const KEEP_ON_DELETE = new Set(["audit_logs", "backups"]);
+const OWN_DB_NAME = /^faatix_[a-z0-9_]+_db$/;
+
+export async function deleteBusiness(businessId, { adminId = null, withoutBackup = false } = {}) {
+  const bid = Number(businessId);
+  const [[biz]] = await corePool.query("SELECT id, name, slug, status FROM businesses WHERE id = ?", [bid]);
+  if (!biz) return { error: "notFound" };
+  const [[busy]] = await corePool.query("SELECT id FROM provisioning_jobs WHERE business_id = ? AND status IN ('pending','running')", [bid]);
+  if (busy) return { error: "jobRunning" };   // setting up or moving right now: wait for it to finish (or fail)
+  const reg = await registryOf(bid);
+  const coreDb = env.db.database;
+  const ownDb = reg?.mode === "dedicated" && reg.db_name ? reg.db_name : null;
+  if (ownDb && (ownDb === coreDb || !OWN_DB_NAME.test(ownDb))) return { error: "unsafeDatabaseName" };
+
+  // 1. a backup first
+  let backup = null;
+  try {
+    const { makeBackup } = await import("./backups.js");
+    backup = await makeBackup({ scope: "business", businessId: bid, adminId });
+  } catch (err) { backup = { status: "failed", error: err.code || err.message }; }
+  if (backup?.status !== "done" && !withoutBackup) return { error: "backupFailed", detail: String(backup?.error || "").slice(0, 200) };
+
+  // 2. its rows in the central database
+  const conn = await corePool.getConnection();
+  try {
+    const [tables] = await conn.query(
+      `SELECT t.TABLE_NAME n, EXISTS (SELECT 1 FROM information_schema.COLUMNS c WHERE c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME AND c.COLUMN_NAME = 'business_id') has_bid
+         FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA = ? AND t.TABLE_TYPE = 'BASE TABLE'`, [coreDb]);
+    const names = new Set(tables.map((t) => t.n));
+    await conn.query("SET FOREIGN_KEY_CHECKS = 0");
+    await conn.beginTransaction();
+    // rows without a business_id first, through their parent row
+    for (const [t, [fk, parent]] of Object.entries(CHILD_TABLES)) {
+      if (names.has(t) && names.has(parent)) await conn.query(`DELETE x FROM ${q(t)} x JOIN ${q(parent)} p ON p.id = x.${q(fk)} WHERE p.business_id = ?`, [bid]);
+    }
+    for (const t of tables) {
+      if (Number(t.has_bid) && !KEEP_ON_DELETE.has(t.n)) await conn.query(`DELETE FROM ${q(t.n)} WHERE business_id = ?`, [bid]);
+    }
+    await conn.query("DELETE FROM businesses WHERE id = ?", [bid]);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    await conn.query("SET FOREIGN_KEY_CHECKS = 1").catch(() => {});
+    conn.release();
+  }
+  forgetTenant(bid);
+  forgetSlugs();
+
+  // 3. its own database and account
+  const warnings = [];
+  if (ownDb) {
+    await corePool.query(`DROP DATABASE IF EXISTS ${q(ownDb)}`).catch((err) => warnings.push(`database: ${safeError(err)}`));
+    if (reg.db_user) await corePool.query("DROP USER IF EXISTS ?@?", [reg.db_user, env.tenantDbUserHost]).catch((err) => warnings.push(`account: ${safeError(err)}`));
+  }
+  await adminAudit(corePool, { adminId, businessId: bid, action: "admin.business_deleted",
+    meta: { name: biz.name, slug: biz.slug, database: ownDb || "shared", backup: backup?.status === "done" ? backup.file_name : null, warnings } });
+  return { ok: true, name: biz.name, backup: backup?.status === "done" ? backup.file_name : null, warnings };
+}

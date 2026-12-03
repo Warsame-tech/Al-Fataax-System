@@ -118,6 +118,14 @@ then drops those tables and the views `subscription_plans` and `platform_payment
 * **Business types** (`business_types`): add a type by name (its code is made from the name), rename an added type, stop / start offering
   any type. Built-in types have their own screens in the business app; an added type uses the general screens.
 
+## Deleting a business
+
+Super admin → Businesses (row menu) or the business page → **Delete business** (permission businesses). The exact business name
+must be typed and a reason given. The server (lib/provisioning.js deleteBusiness, admin account) first makes a backup of the
+business (refused if that fails, unless "delete without a backup" is ticked), then removes every row of the business from the
+central database in one transaction, then drops its own database and its MySQL account. The audit log and the backup stay.
+Cannot be undone (restore from the backup by hand, see Backups).
+
 ## Moving a shared business into its own database
 
 Super admin → Databases → **Move to own database** (Technical Admin / Super Admin). A job with 8 steps, shown live:

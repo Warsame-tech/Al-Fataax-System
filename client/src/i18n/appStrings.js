@@ -111,7 +111,7 @@ const en = {
     notPartial: "Only a partly received order can be closed.", notDraft: "This purchase is not a draft.", notReturnable: "Only received goods can be returned.",
     paidMoreThanTotal: "More has been paid ({paid}) than would be owed ({total}).", devicesSold: "Some devices from this purchase were already sold.",
     notReceivedYet: "Pay a purchase order after the goods are received.", notOrdered: "This purchase is not an open order.",
-    required: "This field is required.", expiryPast: "This date has already passed.", invalidAmount: "Enter a valid amount.", typeExists: "A business type with this name already exists.", invalidEmail: "Enter a valid email address.",
+    required: "This field is required.", expiryPast: "This date has already passed.", invalidAmount: "Enter a valid amount.", typeExists: "A business type with this name already exists.", nameMismatch: "The name does not match.", jobRunning: "Its setup or move is still running. Wait until it finishes.", unsafeDatabaseName: "Its database name looks wrong, so it was not deleted. Check the Databases page.", backupFailed: "The backup could not be made.", invalidEmail: "Enter a valid email address.",
     invalidPhone: "Enter a valid phone number.", duplicate: "This value is already used by another product.",
     forbidden: "You don't have permission for this.", exceedsBalance: "The amount is more than what is owed.",
     notEnough: "Amount received is less than the total.", tooLarge: "The discount is larger than the total.",
@@ -545,7 +545,14 @@ const en = {
       accountingType: "Accounting type", accountingHelp: { simple: "Simple: dashboard, income, expenses, cash & bank, customer and supplier debts, financial reports.", advanced: "Advanced: everything in Simple, plus the balance sheet, trial balance, general ledger and chart of accounts." } },
     settings: { backups: "Backups", daily: "Make a backup of every database once a day", keep: "Automatic backups kept per database" }
   },
-pay: {
+  del: {
+    action: "Delete business", title: "Delete {name}?", button: "Delete for good", deleting: "Deleting…",
+    warning: "This deletes the business, its own database and all its records (users, products, sales, invoices, settings). A backup is made first and stays in Backups. This cannot be undone.",
+    reason: "Why is it being deleted?", typeName: "Type the business name to confirm: {name}",
+    backupFailed: "The backup could not be made ({error}). You can still delete it, but nothing will be kept.", withoutBackup: "Delete without a backup",
+    doneTitle: "Business deleted", done: "{name} and its database have been deleted.", backupKept: "Its backup is kept in Backups: {file}", noBackup: "No backup was made."
+  },
+  pay: {
     title: "Payments", record: "Record a payment", month: "Month", forMonth: "For the month", amount: "Amount", method: "Paid by", paidOn: "Paid on",
     reference: "Reference", notes: "Note", paid: "Paid", lastPaid: "Last payment", statusPaid: "Paid", statusUnpaid: "Not paid",
     filter: { all: "All", unpaid: "Not paid", paid: "Paid" }, received: "Received for {month}", paymentsN: "{n} payments", paidBiz: "Businesses that paid",
@@ -1079,7 +1086,7 @@ const so = {
     notPartial: "Kaliya dalab qayb la helay ayaa la xiri karaa.", notDraft: "Iibsigan ma aha qabyo.", notReturnable: "Kaliya alaab la helay ayaa la celin karaa.",
     paidMoreThanTotal: "Lacag ka badan ({paid}) inta lagu yeelan lahaa ({total}) ayaa la bixiyay.", devicesSold: "Qalab ka mid ah iibsigan horay ayaa loo iibiyay.",
     notReceivedYet: "Bixi dalabka iibsiga kadib marka alaabta la helo.", notOrdered: "Iibsigan ma aha dalab furan.",
-    required: "Goobtan waa loo baahan yahay.", expiryPast: "Taariikhdani way dhaaftay.", invalidAmount: "Geli qaddar sax ah.", typeExists: "Nooc ganacsi oo magacan leh horay ayuu u jiray.", invalidEmail: "Geli iimayl sax ah.",
+    required: "Goobtan waa loo baahan yahay.", expiryPast: "Taariikhdani way dhaaftay.", invalidAmount: "Geli qaddar sax ah.", typeExists: "Nooc ganacsi oo magacan leh horay ayuu u jiray.", nameMismatch: "Magacu isma laha.", jobRunning: "Diyaarintiisa ama wareejintiisa weli way socotaa. Sug inta ay dhammaanayso.", unsafeDatabaseName: "Magaca kaydkiisa xogta wuu khaldan yahay, sidaas darteed lama tirtirin. Eeg bogga Databases.", backupFailed: "Nuqulka kaydka lama samayn karin.", invalidEmail: "Geli iimayl sax ah.",
     invalidPhone: "Geli lambar taleefan oo sax ah.", duplicate: "Qiimahan waxaa isticmaalaya alaab kale.",
     forbidden: "Ogolaansho uma lihid tan.", exceedsBalance: "Qaddarku wuu ka badan yahay waxa lagu leeyahay.",
     notEnough: "Lacagta la helay way ka yar tahay wadarta.", tooLarge: "Dhimistu way ka weyn tahay wadarta.",
@@ -1513,7 +1520,14 @@ const so = {
       accountingType: "Nooca xisaabaadka", accountingHelp: { simple: "Fudud: guudmar, dakhli, kharash, caddaan & bangi, deynta macaamiisha iyo alaab-qeybiyeyaasha, warbixinnada maaliyadda.", advanced: "Horumarsan: wax kasta oo Fudud ah, oo lagu daray xaashida hadhaaga, hadhaaga tijaabada, buugga guud iyo jaantuska xisaabaadka." } },
     settings: { backups: "Nuqulada kaydka", daily: "Maalin kasta samee nuqul kayd kasta", keep: "Nuqulada tooska ah ee la hayo kayd kasta" }
   },
-pay: {
+  del: {
+    action: "Tirtir ganacsiga", title: "Ma tirtirtaa {name}?", button: "Tirtir gebi ahaanba", deleting: "Waa la tirtirayaa…",
+    warning: "Tani waxay tirtiraysaa ganacsiga, kaydkiisa xogta iyo dhammaan diiwaannadiisa (isticmaalayaasha, alaabta, iibka, qaansheegyada, dejinta). Nuqul kayd ah ayaa marka hore la sameeyaa oo ku jira Backups. Dib looma celin karo.",
+    reason: "Maxaa loo tirtirayaa?", typeName: "Qor magaca ganacsiga si aad u xaqiijiso: {name}",
+    backupFailed: "Nuqulka kaydka lama samayn karin ({error}). Wali waad tirtiri kartaa, laakiin waxba lama kaydin doono.", withoutBackup: "Tirtir nuqul la'aan",
+    doneTitle: "Ganacsiga waa la tirtiray", done: "{name} iyo kaydkiisa xogta waa la tirtiray.", backupKept: "Nuqulkiisa waxaa lagu hayaa Backups: {file}", noBackup: "Nuqul lama samayn."
+  },
+  pay: {
     title: "Lacag-bixinta", record: "Diiwaangeli lacag-bixin", month: "Bisha", forMonth: "Bisha loo bixiyay", amount: "Qaddarka", method: "Lagu bixiyay", paidOn: "Taariikhda la bixiyay",
     reference: "Tixraac", notes: "Qoraal", paid: "La bixiyay", lastPaid: "Lacagtii ugu dambaysay", statusPaid: "Wuu bixiyay", statusUnpaid: "Ma bixin",
     filter: { all: "Dhammaan", unpaid: "Ma bixin", paid: "Wuu bixiyay" }, received: "Lacagta {month}", paymentsN: "{n} lacag-bixin", paidBiz: "Ganacsiyada bixiyay",
