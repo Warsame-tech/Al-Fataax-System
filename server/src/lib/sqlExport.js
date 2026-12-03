@@ -20,6 +20,20 @@ const val = (v) => {
   return mysql.escape(v);
 };
 
+/*
+ * CREATE TABLE text that both MySQL 8/9 (Railway) and MariaDB (XAMPP / phpMyAdmin) accept:
+ *   utf8mb4_0900_* collations (MySQL 8 only)  → utf8mb4_unicode_ci
+ *   utf8mb3 (MySQL 8.0.30+ name)              → utf8
+ *   /*!80xxx … *\/ version comments            → removed (MariaDB 10+ would run them and fail)
+ */
+export function portableCreate(sql) {
+  return String(sql)
+    .replace(/utf8mb4_0900_[a-z0-9_]+/gi, "utf8mb4_unicode_ci")
+    .replace(/\butf8mb3_/gi, "utf8_")
+    .replace(/\butf8mb3\b/gi, "utf8")
+    .replace(/\/\*!8\d{4}[^*]*\*\/\s?/g, "");
+}
+
 /** The databases in the file: the central one, then each ready own database (that really exists). */
 export async function databasesToExport() {
   const [rows] = await adminPool.query(
@@ -45,7 +59,7 @@ export async function writeSqlDump(out) {
       const [tables] = await conn.query("SELECT TABLE_NAME t FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME", [d.db]);
       for (const { t } of tables) {
         const [[create]] = await conn.query(`SHOW CREATE TABLE ${q(d.db)}.${q(t)}`);
-        await write(`DROP TABLE IF EXISTS ${q(t)};\n${create["Create Table"]};\n`);
+        await write(`DROP TABLE IF EXISTS ${q(t)};\n${portableCreate(create["Create Table"])};\n`);
         for (let offset = 0; ; offset += 500) {
           const [rows] = await conn.query(`SELECT * FROM ${q(d.db)}.${q(t)} LIMIT 500 OFFSET ${offset}`);
           if (!rows.length) break;
