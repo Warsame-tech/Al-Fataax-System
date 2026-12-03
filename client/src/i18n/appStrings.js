@@ -948,7 +948,7 @@ pay: {
     health: "System health", database: "Database", size: "Database size", uptime: "API uptime", users: "Users", transactions: "Transactions",
     lastActivity: "Last activity", owner: "Owner", registered: "Registered", trial: "Trial", suspend: "Suspend", activate: "Activate",
     deactivate: "Deactivate", reasonRequired: "Give a reason (shown in the audit log).", usage: "Usage", activity: "Recent activity",
-    privacy: "For privacy, admins see business summaries only — not individual financial records.", businessUser: "Business",
+    privacy: "For privacy, admins see business summaries only — not individual financial records.", dbUnreachable: "Its database is not reachable", dbUnreachableHelp: "See Databases for the error, then run its migration or check the database server.", businessUser: "Business",
     side: { dashboard: "Dashboard", businesses: "Businesses", register: "Register a business", types: "Business types", branches: "Branches", payments: "Payments",
       hosting: "Hosting & domains", databases: "Databases", users: "Users", admins: "Super admins", activity: "Activity log", security: "Security", settings: "Settings", export: "Export data" },
     menu: {
@@ -1916,7 +1916,7 @@ pay: {
     health: "Caafimaadka nidaamka", database: "Keydka xogta", size: "Cabbirka keydka", uptime: "Waqtiga API-ga", users: "Isticmaalayaal", transactions: "Macaamillo",
     lastActivity: "Dhaqdhaqaaqii ugu dambeeyay", owner: "Milkiile", registered: "La diiwaan geliyay", trial: "Tijaabo", suspend: "Hakii", activate: "Firfircooni",
     deactivate: "Xir", reasonRequired: "Qor sababta (waxay ka muuqan doontaa diiwaanka).", usage: "Isticmaalka", activity: "Dhaqdhaqaaqa dhowaa",
-    privacy: "Asturnaanta awgeed, maamulayaashu waxay arkaan kaliya soo koobidda ganacsiga — ma aha diiwaannada maaliyadeed ee gaarka ah.", businessUser: "Ganacsi",
+    privacy: "Asturnaanta awgeed, maamulayaashu waxay arkaan kaliya soo koobidda ganacsiga — ma aha diiwaannada maaliyadeed ee gaarka ah.", dbUnreachable: "Kaydkiisa xogta lama gaari karo", dbUnreachableHelp: "Ka eeg Databases khaladka, kadibna cusboonaysii ama hubi server-ka xogta.", businessUser: "Ganacsi",
     side: { dashboard: "Guddiga", businesses: "Ganacsiyada", register: "Diiwaangeli ganacsi", types: "Noocyada ganacsiga", branches: "Laamaha", payments: "Lacag-bixinta",
       hosting: "Martigelinta & domain-yada", databases: "Kaydadka xogta", users: "Isticmaalayaasha", admins: "Super admin-yada", activity: "Diiwaanka dhaqdhaqaaqa", security: "Amniga", settings: "Dejinta", export: "Soo dhoofi xogta" },
     menu: {

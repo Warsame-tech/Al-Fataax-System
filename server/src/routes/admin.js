@@ -118,11 +118,11 @@ router.get("/businesses", ah(async (req, res) => {
         `SELECT (SELECT COUNT(*) FROM users WHERE business_id = ?) users, (SELECT COUNT(*) FROM sales WHERE business_id = ?) + (SELECT COUNT(*) FROM invoices WHERE business_id = ?) transactions,
                 (SELECT MAX(created_at) FROM audit_logs WHERE business_id = ?) last_activity`, [b.id, b.id, b.id, b.id]));
       Object.assign(b, x);
-    } catch { /* database not reachable: shown as 0 */ }
+    } catch (err) { b.unreachable = true; console.error(`Business ${b.id} database not reachable:`, err.code || err.message); }
   }
   res.json({ businesses: rows.map((b) => {
     return { id: b.id, name: b.name, slug: b.slug, database: b.db_mode || "shared", owner: b.owner_name, phone: b.phone, email: b.email, type: b.business_type, logoPath: b.logo_path, status: b.status,
-      createdAt: b.created_at, users: num(b.users), transactions: num(b.transactions), lastActivity: b.last_activity };
+      createdAt: b.created_at, users: b.unreachable ? null : num(b.users), transactions: b.unreachable ? null : num(b.transactions), lastActivity: b.last_activity, unreachable: Boolean(b.unreachable) };
   }) });
 }));
 

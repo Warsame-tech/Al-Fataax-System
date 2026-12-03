@@ -235,7 +235,7 @@ function Businesses() {
               <tr key={b.id}>
                 <td><Link to={`/admin/businesses/${b.id}`} className="biz-cell">{b.logoPath ? <img className="biz-cell__logo" src={fileUrl(b.logoPath)} alt="" /> : <span className="biz-cell__logo biz-cell__initial">{b.name.slice(0, 1).toUpperCase()}</span>}<span className="biz-cell__text"><strong>{b.name}</strong><small className="cell-sub">{b.slug}{b.database === "dedicated" ? ` · ${t("ui.tenancy.detail.dedicated")}` : ""}</small></span></Link></td>
                 <td>{b.owner}</td><td>{b.phone}</td><td>{date(b.createdAt, lang)}</td>
-                <td className="num">{b.users}</td><td className="num">{b.transactions}</td>
+                {b.unreachable ? <td colSpan={2} className="slug-bad" title={t("ui.admin.dbUnreachableHelp")}><Icon name="alert" /> {t("ui.admin.dbUnreachable")}</td> : <><td className="num">{b.users}</td><td className="num">{b.transactions}</td></>}
                 <td><StatusBadge status={b.status} /></td>
               </tr>
             ))}
