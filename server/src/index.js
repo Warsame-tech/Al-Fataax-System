@@ -191,7 +191,8 @@ app.use((err, req, res, next) => {
   res.status(500).json({ code: "serverError" });
 });
 
-app.listen(env.port, async () => {
+// HOST=127.0.0.1 on a VPS behind Nginx: the app is then reachable from this machine only (Railway: leave it empty)
+app.listen(env.port, process.env.HOST || undefined, async () => {
   console.log(`Faatix API running on http://localhost:${env.port}`);
   // migrations, stored procedures and views run with the ADMIN account; then the restricted app account gets exactly its rights
   const db = await checkDatabase(adminPool);

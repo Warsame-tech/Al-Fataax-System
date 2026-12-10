@@ -11,7 +11,8 @@
     "db:seed": "node src/scripts/seedSample.js",
     "admin:password": "node src/scripts/adminPassword.js",
     "db:secure": "node src/scripts/secureDb.js",
-    "backup:decrypt": "node src/scripts/decryptBackup.js"
+    "backup:decrypt": "node src/scripts/decryptBackup.js",
+    "db:accounts": "node src/scripts/businessAccounts.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

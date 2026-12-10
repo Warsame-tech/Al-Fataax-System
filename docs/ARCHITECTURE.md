@@ -28,6 +28,12 @@
 * Every database has `schema_versions`; the code's version is `SCHEMA_VERSION` in `server/src/config/migrate.js`.
   On start the server migrates the core, then every dedicated database. Super admin → Databases can run it again.
 
+## Hosting
+
+Contabo VPS (one server: Nginx → Node → MySQL on 127.0.0.1): **docs/DEPLOY-CONTABO.md**, with deploy/nginx-faatix.conf,
+deploy/faatix.service and deploy/backup-mysql.sh. After importing data on a new MySQL server: npm run db:accounts (each business's
+own account again) and npm run db:secure.
+
 ## Security
 
 See **docs/SECURITY.md**: two database accounts (admin for migrations / provisioning, a restricted app account for requests),

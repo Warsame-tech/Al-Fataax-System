@@ -1,0 +1,26 @@
+# Faatix as a Linux service: starts at boot, restarts by itself if it ever stops.
+# Copy to /etc/systemd/system/faatix.service, then:
+#   systemctl daemon-reload && systemctl enable --now faatix
+#   journalctl -u faatix -f          (the server's log, live)
+[Unit]
+Description=Faatix business management (Node.js API + web app)
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=faatix
+Group=faatix
+WorkingDirectory=/opt/faatix/server
+# server/.env holds the settings and secrets (readable by the faatix user only)
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=5
+# hardening: no extra privileges, a private /tmp, the system folders read-only, no access to /home
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
