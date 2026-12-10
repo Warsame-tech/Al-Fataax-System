@@ -88,11 +88,12 @@ export default function Dashboard() {
       {quick.length > 0 && (
         <section className="dash-block" aria-labelledby="qa-title">
           <h2 id="qa-title" className="dash-title">{t("app.quick.title")}</h2>
-          {/* icon-only buttons in one row (the name shows on hover and is read by screen readers) */}
+          {/* large buttons in one row: the icon, its name under it */}
           <div className="dash-quick" style={{ "--n": quick.length }}>
             {quick.map((a) => (
-              <Link key={a.key} to={a.to} className={`dash-quick__btn dash-quick__btn--${a.tone}`} title={t(a.labelKey || `app.quick.${a.key}`)} aria-label={t(a.labelKey || `app.quick.${a.key}`)}>
+              <Link key={a.key} to={a.to} className={`dash-quick__btn dash-quick__btn--${a.tone}`}>
                 <span className="dash-quick__icon"><Icon name={a.icon} /></span>
+                <span className="dash-quick__label">{t(a.labelKey || `app.quick.${a.key}`)}</span>
               </Link>
             ))}
           </div>
