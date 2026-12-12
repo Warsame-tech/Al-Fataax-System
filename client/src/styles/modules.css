@@ -2105,28 +2105,37 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .sselect__list li.is-dim { opacity: .55; }
 .sselect__list li.is-dim.is-hover { opacity: .8; }
 
-/* Invoice on screen: a smaller, compact document (printing keeps the full page size) */
+/* Invoice on screen: a small, compact document (printing keeps the full page size) */
 @media screen {
-  .invoice-page { max-width: 700px; }
-  .invoice-page .invoice { padding: 26px 30px; padding-top: 32px; border-radius: 16px; font-size: .9rem; }
-  .invoice-page .invoice__bar { height: 6px; }
-  .invoice-page .invoice__brand-logo { max-width: 90px; max-height: 60px; }
-  .invoice-page .invoice__brand-name { font-size: 1.15rem; }
-  .invoice-page .invoice__brand-lines { font-size: .82rem; }
-  .invoice-page .invoice__titlebar { margin-top: 12px; padding-top: 10px; padding-bottom: 10px; gap: 10px; }
-  .invoice-page .invoice__titlebar h1 { font-size: 1.55rem; letter-spacing: .25em; }
-  .invoice-page .invoice__status { font-size: .76rem; padding: 3px 10px; }
-  .invoice-page .invoice__meta { margin-top: 14px; gap: 14px; }
-  .invoice-page .invoice__to strong { font-size: .98rem; }
-  .invoice-page .invoice__facts { gap: 3px; font-size: .86rem; }
-  .invoice-page .invoice__facts div { gap: 16px; }
-  .invoice-page .invoice__table { margin-top: 16px; font-size: .84rem; }
-  .invoice-page .invoice__table th { padding: 7px 8px; }
-  .invoice-page .invoice__table td { padding: 7px 8px; }
-  .invoice-page .invoice__bottom { margin-top: 14px; gap: 16px; }
-  .invoice-page .invoice__totals { min-width: 230px; gap: 5px; font-size: .88rem; }
-  .invoice-page .invoice__totals .is-total { font-size: 1rem; }
-  .invoice-page .invoice__sign { margin-top: 24px; gap: 20px; }
-  .invoice-page .invoice__sign-box { min-height: 84px; }
-  .invoice-page .invoice__stamp { width: 84px; height: 84px; }
+  .invoice-page { max-width: 560px; }
+  .invoice-page .invoice { padding: 20px 22px; padding-top: 24px; border-radius: 14px; font-size: .82rem; }
+  .invoice-page .invoice__bar { height: 5px; }
+  .invoice-page .invoice__brand { gap: 2px; padding-top: 2px; }
+  .invoice-page .invoice__brand-logo { max-width: 70px; max-height: 46px; }
+  .invoice-page .invoice__brand-name { font-size: 1rem; }
+  .invoice-page .invoice__brand-lines { font-size: .76rem; }
+  .invoice-page .invoice__titlebar { margin-top: 8px; padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+  .invoice-page .invoice__titlebar h1 { font-size: 1.2rem; letter-spacing: .22em; }
+  .invoice-page .invoice__status { font-size: .7rem; padding: 2px 8px; }
+  .invoice-page .invoice__meta { margin-top: 10px; gap: 10px; }
+  .invoice-page .invoice__to { gap: 0; }
+  .invoice-page .invoice__to small, .invoice-page .invoice__notes small { font-size: .68rem; }
+  .invoice-page .invoice__to strong { font-size: .9rem; }
+  .invoice-page .invoice__facts { gap: 2px; font-size: .78rem; }
+  .invoice-page .invoice__facts div { gap: 12px; }
+  .invoice-page .invoice__table { margin-top: 12px; font-size: .76rem; }
+  .invoice-page .invoice__table th { padding: 5px 6px; }
+  .invoice-page .invoice__table th:first-child { border-radius: 7px 0 0 7px; }
+  .invoice-page .invoice__table th:last-child { border-radius: 0 7px 7px 0; }
+  .invoice-page .invoice__table td { padding: 5px 6px; }
+  .invoice-page .invoice__table td small { font-size: .68rem; }
+  .invoice-page .invoice__bottom { margin-top: 10px; gap: 12px; }
+  .invoice-page .invoice__notes { min-width: 160px; font-size: .76rem; }
+  .invoice-page .invoice__totals { min-width: 190px; gap: 3px; font-size: .8rem; }
+  .invoice-page .invoice__totals .is-total { font-size: .9rem; padding-top: 5px; }
+  .invoice-page .invoice__sign { margin-top: 16px; gap: 14px; }
+  .invoice-page .invoice__sign-box { min-height: 64px; }
+  .invoice-page .invoice__sign-box small { font-size: .66rem; }
+  .invoice-page .invoice__stamp { width: 66px; height: 66px; font-size: .6rem; }
+  .invoice-page .invoice-toolbar { max-width: 560px; }
 }
