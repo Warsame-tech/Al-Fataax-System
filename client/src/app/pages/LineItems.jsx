@@ -67,8 +67,9 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
   const unitLabel = (u) => (t(`ui.products.units.${u}`).startsWith("ui.") ? u : t(`ui.products.units.${u}`));
   const addProduct = (p) => {
     if (!p) return;
-    if (!(isRoll(p) && sell) && lines.some((l) => l.product.id === p.id)) return setNotice({ text: fill(t("ui.invoices.alreadyAdded"), { name: p.name }), kind: "info" });
-    if (sell && p.stock <= 0) return setNotice({ text: fill(t("ui.invoices.noStock"), { name: p.name }), kind: "error", link: can("stock.add") });
+    // not added: say why (the product list closes so the message is seen)
+    if (!(isRoll(p) && sell) && lines.some((l) => l.product.id === p.id)) { setNotice({ text: fill(t("ui.invoices.alreadyAdded"), { name: p.name }), kind: "info" }); return false; }
+    if (sell && p.stock <= 0) { setNotice({ text: fill(t("ui.invoices.noStock"), { name: p.name }), kind: "error", link: can("stock.add") }); return false; }
     setNotice(null);
     // selling fabric: choose the roll the cut comes from (a dialog: the product list closes)
     if (sell && isRoll(p)) { setRollFor({ product: p }); return false; }
@@ -96,7 +97,7 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
     value: p.id,
     label: p.name,
     sub: [p.sku, p.barcode, `${mode === "buy" ? m(p.costPrice) : m(priceOf(p))} · ${qty(p.stock)} ${p.unit}`].filter(Boolean).join(" · "),
-    disabled: (sell && p.stock <= 0) || (!(isRoll(p) && sell) && lines.some((l) => l.product.id === p.id))
+    dim: (sell && p.stock <= 0) || (!(isRoll(p) && sell) && lines.some((l) => l.product.id === p.id))
   }));
   const maxOf = (l) => Math.floor((available(l) / perOf(l)) * 10000 + 1e-6) / 10000;
   /* selling: the quantity is capped at the stock on hand (fabric: what is left on the roll) */

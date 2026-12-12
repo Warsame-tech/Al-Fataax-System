@@ -11,6 +11,7 @@ import { useLanguage } from "../i18n/LanguageContext.jsx";
  *   openSignal  optional number: each time it changes the dropdown opens (e.g. an "Add item" button elsewhere)
  *   freeText  the value is text that may not be in the options (e.g. a new category typed with "Add"): show it as is
  *   options may carry swatch: "#hex" (colours) — shown as a dot before the label
+ *   options may carry dim: true — greyed (e.g. out of stock) but still choosable, so the page can say why it is not added
  *   keepOpen  after a choice the list stays open with an empty search box (adding several lines in a row: type, Enter,
  *             type the next, Enter …); onChange returning false closes it anyway (e.g. a dialog opens for that choice)
  */
@@ -86,7 +87,7 @@ export default function SearchSelect({ options, value, onChange, placeholder, se
             {list.length === 0 && !showCreate && <li className="sselect__empty">{t("ui.common.noResults")}</li>}
             {list.map((o, i) => (
               <li key={o.value} data-i={i} role="option" aria-selected={String(o.value) === String(value)} aria-disabled={o.disabled || undefined}
-                className={(i === hover ? "is-hover " : "") + (o.disabled ? "is-disabled" : "")} onMouseEnter={() => setHover(i)} onMouseDown={(e) => { e.preventDefault(); choose(o); }}>
+                className={(i === hover ? "is-hover " : "") + (o.disabled ? "is-disabled" : o.dim ? "is-dim" : "")} onMouseEnter={() => setHover(i)} onMouseDown={(e) => { e.preventDefault(); choose(o); }}>
                 <span>{o.swatch !== undefined && <Swatch code={o.swatch} />}{o.label}</span>
                 {o.sub && <small>{o.sub}</small>}
               </li>

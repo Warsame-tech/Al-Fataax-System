@@ -2102,3 +2102,5 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .lines__hint .icon { width: 15px; height: 15px; flex: none; }
 /* the invoice form: not wider than a document page */
 .page--narrow { max-width: 1040px; margin-inline: auto; width: 100%; }
+.sselect__list li.is-dim { opacity: .55; }
+.sselect__list li.is-dim.is-hover { opacity: .8; }
