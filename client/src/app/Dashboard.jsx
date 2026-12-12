@@ -2,8 +2,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import usePageTitle from "../hooks/usePageTitle.js";
-import { MODULES, QUICK_ACTIONS, GROUPS } from "./modules.js";
-import Overview from "./pages/Overview.jsx";
+import { MODULES, GROUPS } from "./modules.js";
 import { usePerm, useModuleOff, PageHeader } from "./ui.jsx";
 import { useProfile } from "./profile.js";
 import { ClockCard } from "./Hr.jsx";
@@ -69,50 +68,22 @@ export function GroupPage() {
 
 export default function Dashboard() {
   const { t } = useLanguage();
-  const can = usePerm();
-  const off = useModuleOff();
-  const quick = QUICK_ACTIONS.filter((a) => (!a.perm || can(a.perm)) && !(a.module && off(a.module)));
-  // the keyboard shortcut of each tile / quick action, shown on it (Shortcuts.jsx)
-  const { keyOf } = useShortcuts();
   const groups = useVisibleGroups();
   const visible = useVisibleModules();
   const grouped = new Set(groups.flatMap((g) => g.modules));
-  // every module outside the combined buttons keeps its own button — except Business overview, shown on the dashboard itself
-  const single = visible.filter((m) => !grouped.has(m.id) && m.id !== "overview");
-  const moduleKey = (id) => keyOf(ACTIONS.find((x) => x.to === `/app/m/${id}`)?.id);
+  // every module outside the combined buttons keeps its own button (Business overview included)
+  const single = visible.filter((m) => !grouped.has(m.id));
   usePageTitle("meta.app");
 
   return (
     <div className="dash">
       <ClockCard />
-      {quick.length > 0 && (
-        <section className="dash-block" aria-labelledby="qa-title">
-          <h2 id="qa-title" className="dash-title">{t("app.quick.title")}</h2>
-          {/* large buttons in one row: the icon, its name under it */}
-          <div className="dash-quick" style={{ "--n": quick.length }}>
-            {quick.map((a) => (
-              <Link key={a.key} to={a.to} className={`dash-quick__btn dash-quick__btn--${a.tone}`}>
-                <span className="dash-quick__icon"><Icon name={a.icon} /></span>
-                <span className="dash-quick__label">{t(a.labelKey || `app.quick.${a.key}`)}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Business overview figures (period, totals, recent activity, stock) right under the quick actions */}
-      <hr className="dash-divider" />
-      <Overview embedded />
-      <hr className="dash-divider" />
-
-      <section className="dash-block" aria-labelledby="mod-title">
-        <h2 id="mod-title" className="dash-title">{t("app.sections.modules")}</h2>
-        <nav className="dash-tiles" aria-labelledby="mod-title">
+      <section className="dash-block">
+        <nav className="dash-tiles" aria-label={t("app.sections.modules")}>
           {single.map((mod) => (
             <Link key={mod.id} to={`/app/m/${mod.id}`} className="dash-tile" style={{ "--tile": mod.color }}>
               <span className="dash-tile__icon"><Icon name={mod.icon} /></span>
               <span className="dash-tile__label">{t(`app.modules.${mod.id}`)}</span>
-              <Kbd combo={moduleKey(mod.id)} className="dash-tile__kbd" />
             </Link>
           ))}
           {/* the combined buttons: money in / out, and running the business */}

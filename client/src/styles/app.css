@@ -229,11 +229,12 @@ select.input {
   transition: transform .2s var(--ease), box-shadow .2s;
 }
 .dash-tile:hover { border-color: var(--tile); transform: translateY(-4px); box-shadow: 0 2px 0 rgba(11, 13, 61, .03), 0 20px 30px -16px rgba(11, 13, 61, .4); }
-.dash-tile__icon { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 20px; color: var(--tile); background: color-mix(in srgb, var(--tile) 12%, #fff); transition: background-color .2s, color .2s; }
+/* the same look as the old quick actions: a solid coloured square with a white symbol */
+.dash-tile__icon { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 20px; color: #fff; background: var(--tile); transition: transform .2s, box-shadow .2s; }
 .dash-tile__icon .icon { width: 34px; height: 34px; }
 @media (max-width: 1023px) { .dash-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .dash-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dash-tile { min-height: 130px; } }
-.dash-tile:hover .dash-tile__icon { background: var(--tile); color: #fff; }
+.dash-tile:hover .dash-tile__icon { transform: scale(1.05); box-shadow: 0 10px 18px -10px var(--tile); }
 
 .dash-panels { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; align-items: start; }
 .dash-card { padding: 18px; border-radius: 18px; background: #fff; border: 1px solid #e8ebf3; box-shadow: 0 10px 22px -18px rgba(11, 13, 61, .35); }

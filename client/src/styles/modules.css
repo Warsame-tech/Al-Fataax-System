@@ -591,9 +591,9 @@
 .app-shell .dash { gap: 18px; }
 .app-shell .dash-title { font-size: 1.05rem; }
 .app-shell .dash-tiles { gap: 12px; }
-.app-shell .dash-tile { min-height: 124px; gap: 10px; padding: 14px 10px; border-radius: 16px; font-size: .95rem; }
-.app-shell .dash-tile__icon { width: 52px; height: 52px; border-radius: 15px; }
-.app-shell .dash-tile__icon .icon { width: 26px; height: 26px; }
+.app-shell .dash-tile { min-height: 132px; gap: 12px; padding: 18px 10px; border-radius: 20px; font-size: .97rem; font-weight: 600; color: var(--navy); }
+.app-shell .dash-tile__icon { width: 60px; height: 60px; border-radius: 18px; }
+.app-shell .dash-tile__icon .icon { width: 30px; height: 30px; }
 .app-shell .dash-quick__btn { min-height: 128px; padding: 16px 10px; font-size: .95rem; }
 .app-shell .dash-kpis { gap: 12px; }
 .app-shell .kpi { padding: 14px; }
