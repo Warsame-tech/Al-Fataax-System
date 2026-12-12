@@ -70,10 +70,10 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
     if (!(isRoll(p) && sell) && lines.some((l) => l.product.id === p.id)) return setNotice({ text: fill(t("ui.invoices.alreadyAdded"), { name: p.name }), kind: "info" });
     if (sell && p.stock <= 0) return setNotice({ text: fill(t("ui.invoices.noStock"), { name: p.name }), kind: "error", link: can("stock.add") });
     setNotice(null);
-    // selling fabric: choose the roll the cut comes from
-    if (sell && isRoll(p)) { setRollFor({ product: p }); return; }
-    // selling a serial / IMEI product: choose its exact devices right away
-    if (sell && tracked(p)) { onChange([...lines, { product: p, qty: 0, unit: null, price: priceOf(p), deviceIds: [], devices: [] }]); setPicking(lines.length); return; }
+    // selling fabric: choose the roll the cut comes from (a dialog: the product list closes)
+    if (sell && isRoll(p)) { setRollFor({ product: p }); return false; }
+    // selling a serial / IMEI product: choose its exact devices right away (a dialog: the product list closes)
+    if (sell && tracked(p)) { onChange([...lines, { product: p, qty: 0, unit: null, price: priceOf(p), deviceIds: [], devices: [] }]); setPicking(lines.length); return false; }
     // buying a packaged product starts in its largest purchase unit (e.g. carton); selling starts in the base unit
     const unit = !sell && !isRoll(p) && unitList(p).length > 1 ? unitList(p)[0].name : null;
     onChange([...lines, { product: p, qty: 1, unit, price: priceOf(p, unit), ...(isRoll(p) ? { rolls: { unit: "meter", rolls: [] } } : {}) }]);
@@ -84,7 +84,7 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
     if (index !== undefined) return onChange(lines.map((l, k) => (k === index ? { ...l, rollId: roll.id, roll, qty: l.unit === "roll" ? 1 : Math.min(Number(l.qty) || 0, roll.remaining), price: priceOf(product, l.unit, roll) } : l)));
     onChange([...lines, { product, rollId: roll.id, roll, qty: "", unit: null, price: priceOf(product, null, roll) }]);
   };
-  const add = (idv) => addProduct(all.find((x) => String(x.id) === String(idv)));
+  const add = (idv) => addProduct(all.find((x) => String(x.id) === String(idv)));   // false: a dialog opened, close the list
   const onScan = (code) => {
     setCamera(false);
     const p = all.find((x) => x.barcode && x.barcode === String(code).trim());
@@ -119,8 +119,12 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
 
   return (
     <div className="lines">
-      <SearchSelect options={options} value="" onChange={add} clearOnPick icon="search-glass"
-        placeholder={`${t("ui.invoices.addItem")}…`} searchPlaceholder={t("ui.products.searchPh")} invalid={Boolean(errors.items)} openSignal={pickSignal} />
+      {/* the add-product box: its own light colour; after Enter (or a click) it stays open for the next product */}
+      <div className="lines__picker">
+        <SearchSelect options={options} value="" onChange={add} clearOnPick keepOpen icon="search-glass" className="sselect--picker"
+          placeholder={`${t("ui.invoices.addItem")}…`} searchPlaceholder={t("ui.products.searchPh")} invalid={Boolean(errors.items)} openSignal={pickSignal} />
+        <small className="lines__hint"><Icon name="keyboard" /> {t("ui.invoices.pickHint")}</small>
+      </div>
       {errors.items && <span className="ff__error">{t("ui.errors.required")}</span>}
       {notice && (
         <p className={"form-status " + (notice.kind === "error" ? "form-status--error" : "form-status--info")} role="status">

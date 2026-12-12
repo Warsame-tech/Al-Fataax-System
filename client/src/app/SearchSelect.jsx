@@ -11,11 +11,13 @@ import { useLanguage } from "../i18n/LanguageContext.jsx";
  *   openSignal  optional number: each time it changes the dropdown opens (e.g. an "Add item" button elsewhere)
  *   freeText  the value is text that may not be in the options (e.g. a new category typed with "Add"): show it as is
  *   options may carry swatch: "#hex" (colours) — shown as a dot before the label
+ *   keepOpen  after a choice the list stays open with an empty search box (adding several lines in a row: type, Enter,
+ *             type the next, Enter …); onChange returning false closes it anyway (e.g. a dialog opens for that choice)
  */
 /* colour dot (no code: a striped "multicolour" dot) */
 export const Swatch = ({ code }) => <i className={"swatch" + (code ? "" : " swatch--none")} style={code ? { background: code } : undefined} aria-hidden="true" />;
 
-export default function SearchSelect({ options, value, onChange, placeholder, searchPlaceholder, onCreate, createLabel, disabled = false, invalid = false, clearOnPick = false, icon, openSignal, freeText = false }) {
+export default function SearchSelect({ options, value, onChange, placeholder, searchPlaceholder, onCreate, createLabel, disabled = false, invalid = false, clearOnPick = false, icon, openSignal, freeText = false, keepOpen = false, className = "" }) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -50,9 +52,10 @@ export default function SearchSelect({ options, value, onChange, placeholder, se
 
   const choose = (o) => {
     if (o.disabled) return;
-    onChange(o.value);
-    setOpen(false);
+    const result = onChange(o.value);
     setQ("");
+    if (keepOpen && result !== false) { setHover(0); setTimeout(() => searchRef.current?.focus(), 0); return; }
+    setOpen(false);
   };
   const create = () => { const text = q.trim(); setOpen(false); setQ(""); onCreate(text); };
   const onKey = (e) => {
@@ -63,7 +66,7 @@ export default function SearchSelect({ options, value, onChange, placeholder, se
   };
 
   return (
-    <div className={"sselect" + (open ? " is-open" : "")} ref={boxRef}>
+    <div className={"sselect" + (open ? " is-open" : "") + (className ? ` ${className}` : "")} ref={boxRef}>
       <button type="button" className={"input sselect__btn" + (invalid ? " has-error" : "")} disabled={disabled} aria-haspopup="listbox" aria-expanded={open}
         onClick={() => setOpen((v) => !v)}>
         {icon && <Icon name={icon} className="sselect__icon" />}

@@ -233,7 +233,7 @@ export function InvoiceForm() {
   }
 
   return (
-    <div className="page">
+    <div className="page page--narrow">
       <PageHeader icon="receipt" title={editing ? fill(t("ui.invEdit.editTitle"), { number: edInv?.number }) : t("ui.invoices.new")} back={editing ? `/app/invoices/${editId}` : "/app/m/invoices"} actions={
         !editing && <DraftBar draft={draft} canSave={lines.length > 0 || Boolean(f.customerId)}
           title={`${list.find((c) => String(c.id) === String(f.customerId))?.name || t("ui.invoices.title")} · ${m(total)}`}

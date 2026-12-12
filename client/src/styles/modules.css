@@ -2090,3 +2090,15 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .backup-all { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border: 1.5px solid #ffd2b8; background: #fffaf6; }
 .backup-all .panel-card__title { margin-bottom: 4px; }
 .backup-all p { max-width: 680px; }
+
+/* Invoices / purchases: the add-product box in its own light blue, so it stands out from the rest of the form */
+.lines__picker { display: grid; gap: 6px; padding: 12px; border-radius: 16px; background: #eef5ff; border: 1.5px solid #c9dcff; }
+.sselect--picker .sselect__btn { background: #fff; border-color: #9fc2ff; min-height: 48px; font-weight: 500; }
+.sselect--picker .sselect__btn .sselect__icon { color: #2373f4; }
+.sselect--picker.is-open .sselect__btn, .sselect--picker .sselect__btn:focus-visible { border-color: #2373f4; box-shadow: 0 0 0 3px rgba(35, 115, 244, .15); }
+.sselect--picker .sselect__panel { border: 1.5px solid #c9dcff; }
+.sselect--picker .sselect__search { background: #f6f9ff; }
+.lines__hint { display: flex; align-items: center; gap: 6px; color: #3d5a99; font-size: .8rem; }
+.lines__hint .icon { width: 15px; height: 15px; flex: none; }
+/* the invoice form: not wider than a document page */
+.page--narrow { max-width: 1040px; margin-inline: auto; width: 100%; }
