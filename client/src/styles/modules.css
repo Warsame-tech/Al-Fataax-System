@@ -2006,6 +2006,18 @@ tr.acc-docs .table { background: transparent; }
 .acc-aging-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .acc-aging-row div { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
 .acc-aging-row small { color: var(--muted); font-size: .78rem; }
+/* general ledger / trial balance / exports */
+.acc-export { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.acc-export .btn .icon { width: 15px; height: 15px; }
+.acc-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
+.acc-tb th.acc-tb__group { text-align: center; border-bottom: 1px solid var(--line); }
+.acc-tb td:nth-child(3), .acc-tb td:nth-child(5), .acc-tb td:nth-child(7) { border-left: 1px solid var(--line); }
+.acc-gl tbody tr:hover td, .acc-report tbody tr.is-clickable:hover td { background: var(--soft); }
+.acc-position { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.acc-position div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--soft); }
+.acc-position div.is-main { box-shadow: inset 3px 0 0 var(--brand, #2563eb); }
+.acc-position small { color: var(--muted); font-size: .78rem; }
+.acc-position b { font-size: 1.05rem; }
 .acc-chart-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .acc-chart-list li { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-top: 1px solid var(--line); }
 .acc-chart-list li:first-child { border-top: 0; }

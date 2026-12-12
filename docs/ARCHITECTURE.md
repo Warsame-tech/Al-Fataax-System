@@ -149,18 +149,21 @@ API refuses every change under its paths (403 `moduleDisabled`); reading stays a
 
 ## Accounting (Phase 1 done)
 
-One double-entry engine for every business: server/src/lib/accounting.js (books), routes/accounting.js (API), client/src/app/Accounting.jsx (screens).
+One double-entry engine for every business: server/src/lib/accounting.js (books), server/src/lib/statements.js (ledger, trial balance and statements, shared by the screens and the PDF / Excel exports), routes/accounting.js (API), client/src/app/Accounting.jsx (screens).
 
 * **Switched on per business** by the super admin (business page, Modules: Accounting on/off, Simple or Advanced). Off closes the whole module (reading too).
-* **Simple:** Dashboard, Income, Expenses, Cash & bank, Customer debts, Supplier debts, Financial reports (profit & loss, income, expenses, cash & bank, customer and supplier debts with aging, transaction history), Settings (cash or accrual basis, financial year).
-* **Advanced:** the same, plus Balance sheet, Trial balance, General ledger and the Chart of accounts.
+* **Menu:** Dashboard, General ledger, Trial balance, Financial reports, Income, Expenses, Cash & bank, Customer debts, Supplier debts, Settings (cash or accrual basis, financial year). **Advanced** adds the Chart of accounts.
+* **General ledger:** every account with opening, debit, credit and closing for the period; click one for its statement (date, reference, description, type, debit, credit, running balance), filtered by transaction type and reference / text, 50 lines a page; each line opens its journal entry.
+* **Trial balance:** opening, the period's movements and closing, debit and credit columns, totals, Balanced or the difference.
+* **Financial reports:** profit & loss (revenue, cost of goods, gross profit, operating expenses, operating profit, other income, other expenses, net), balance sheet (current / non-current assets, current / long-term liabilities, equity with profit to date), cash flow (direct method from the cash and bank accounts: operating, investing, financing, transfers, opening and closing cash), financial position summary (key figures and ratios), income, expenses, cash & bank, customer and supplier debts, transaction history. Presets: today, week, month, last month, quarter, year, financial year, last financial year, all time, custom.
+* **Exports:** PDF, Excel (CSV) and print on every screen, through the Report center catalogue (trial_balance, gl_summary, general_ledger, income_statement, balance_sheet, cash_flow, financial_position, income_summary, expense_summary): same numbers, same template.
 * **Automatic:** the books are built from the records the modules already keep (sales, invoices, purchases, returns, expenses, other income, waste, stock adjustments and every money movement). Nothing is typed twice; a sale is never also income, a transfer is never income or expense.
 * **Safe:** each source record posts once (unique key on source and revision). When a record changes or is cancelled, a reversal entry and a new revision are added; posted entries are never edited or deleted. Every entry balances (checked before it is saved); a batch is one database transaction; one lock per business.
 * **Fresh:** the books catch up before any accounting page is read, at once after anything is saved.
 * **Tables (in each business database):** acc_accounts, acc_entries, acc_lines, acc_settings.
 * **Permissions:** accounting.view (roles that could see reports get it), accounting.manage (owner).
 
-Next phases (not built yet): opening balances wizard, unpaid / partly paid expenses, cash registers per branch, multi-currency with exchange rates, tax management, cash flow statement, branch accounting report, manual journal entries and custom accounts, period closing, bank reconciliation.
+Next phases (not built yet): opening balances wizard, unpaid / partly paid expenses, cash registers per branch, multi-currency with exchange rates, tax management, branch accounting report, manual journal entries and custom accounts, period closing, bank reconciliation.
 
 ## PDF reports (Report center)
 

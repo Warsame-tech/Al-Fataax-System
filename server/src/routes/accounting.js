@@ -4,7 +4,9 @@
  *   GET  /api/accounting/dashboard?from&to       cards (with the previous period), chart, money accounts, debts, recent entries
  *   GET  /api/accounting/receivables[?customer]  customer debts: open invoices and credit sales, aging; the books' balance beside it
  *   GET  /api/accounting/payables[?supplier]     supplier debts: open purchases, aging
- *   GET  /api/accounting/reports/:type?from&to   pnl, income, expenses, cash, transactions — and in Advanced mode trial, ledger, balance
+ *   GET  /api/accounting/reports/:type?from&to   gl (general ledger, every account), ledger (one account's statement: account, source, q, page),
+ *                                                trial (trial balance), pnl, balance, cashflow, position, income, expenses, cash, transactions
+ *                                                (lib/statements.js — the same numbers as the PDF / Excel exports). Every mode.
  *   GET  /api/accounting/entries/:id             one journal entry with its lines and source
  *   GET  /api/accounting/chart · PATCH /chart/:id   chart of accounts (Advanced; renaming needs accounting.manage)
  *   GET  /api/accounting/settings · PUT          cash or accrual basis, first month of the financial year (accounting.manage)
@@ -17,6 +19,7 @@ import { requireAuth, audit } from "../middleware/auth.js";
 import { requirePerm, can } from "../lib/permissions.js";
 import { ah, id, text, num, badRequest } from "../lib/http.js";
 import { syncBooks, normalBalance, forgetSync } from "../lib/accounting.js";
+import { generalLedger, accountStatement, trialBalance, profitAndLoss, balanceSheet, cashFlow, financialPosition, SOURCE_TYPES } from "../lib/statements.js";
 
 const router = Router();
 router.use(requireAuth, requirePerm("accounting.view"));
@@ -194,21 +197,28 @@ for (const [path, kind, accKey] of [["/receivables", "customer", "receivable"], 
 }
 
 /* ---------- reports ---------- */
-const ADVANCED_REPORTS = new Set(["trial", "ledger", "balance"]);
 router.get("/reports/:type", ah(async (req, res) => {
   const bid = req.business.id;
   const type = req.params.type;
   const range = rangeOf(req);
   const branch = branchOf(req);
-  if (ADVANCED_REPORTS.has(type) && (await accountingMode(bid)) !== "advanced") return res.status(403).json({ code: "advancedAccounting" });
   const { method } = await settingsOf(bid);
 
+  if (type === "gl") return res.json({ type, range, ...(await generalLedger(bid, { ...range, branch })) });
+  if (type === "ledger") {
+    const source = SOURCE_TYPES.includes(req.query.source) ? req.query.source : null;
+    const st = await accountStatement(bid, id(req.query.account), { ...range, branch, source, q: text(req.query.q, 80), page: req.query.page, pageSize: req.query.pageSize });
+    if (!st) return res.json({ type, range, account: null, lines: [] });
+    const { allLines, ...rest } = st;   // the screen gets one page; the exports ask the PDF catalogue
+    return res.json({ type, range, ...rest });
+  }
+  if (type === "trial") return res.json({ type, range, ...(await trialBalance(bid, { ...range, branch })) });
+  if (type === "balance") return res.json({ type, asAt: range.to, ...(await balanceSheet(bid, { to: range.to })) });
+  if (type === "cashflow") return res.json({ type, range, ...(await cashFlow(bid, range)) });
+  if (type === "position") return res.json({ type, ...(await financialPosition(bid, { to: range.to })) });
   if (type === "pnl") {
     if (method === "cash") return res.json({ type, method, range, ...(await cashBasis(bid, range)) });
-    const rows = (await balances(bid, { ...range, branch })).filter((r) => ["revenue", "cogs", "expense"].includes(r.type) && Math.abs(r.balance) > 0.004);
-    const revenue = sumType(rows, "revenue"), cogs = sumType(rows, "cogs"), expenses = sumType(rows, "expense");
-    return res.json({ type, method, range, revenue: rows.filter((r) => r.type === "revenue"), cogs: rows.filter((r) => r.type === "cogs"), expenses: rows.filter((r) => r.type === "expense"),
-      totals: { revenue, cogs, gross: r2(revenue - cogs), expenses, net: r2(revenue - cogs - expenses) } });
+    return res.json({ type, method, range, ...(await profitAndLoss(bid, { ...range, branch })) });
   }
   if (type === "income" || type === "expenses") {
     const isExp = type === "expenses";
@@ -242,32 +252,6 @@ router.get("/reports/:type", ah(async (req, res) => {
          FROM acc_entries e WHERE ${where} ORDER BY e.entry_date DESC, e.id DESC LIMIT 1000`, params);
     return res.json({ type, range, entries: rows.map((e) => ({ id: e.id, date: String(e.entry_date).slice(0, 10), ref: e.reference, description: e.description, source: e.source_type,
       kind: e.kind, revision: e.revision, amount: r2(e.amount) })) });
-  }
-  if (type === "trial") {
-    const rows = (await balances(bid, { to: range.to, branch })).filter((r) => Math.abs(r.debit) > 0.004 || Math.abs(r.credit) > 0.004);
-    const shaped = rows.map((r) => { const net = r2(r.debit - r.credit); return { ...r, debitBalance: net > 0 ? net : 0, creditBalance: net < 0 ? -net : 0 }; });
-    return res.json({ type, asAt: range.to, accounts: shaped, totals: { debit: r2(shaped.reduce((s, r) => s + r.debitBalance, 0)), credit: r2(shaped.reduce((s, r) => s + r.creditBalance, 0)) } });
-  }
-  if (type === "balance") {
-    const rows = await balances(bid, { to: range.to, branch });
-    const pick = (t) => rows.filter((r) => r.type === t && Math.abs(r.balance) > 0.004);
-    const profit = r2(sumType(rows, "revenue") - sumType(rows, "cogs", "expense"));
-    const assets = sumType(rows, "asset"), liabilities = sumType(rows, "liability"), equity = r2(sumType(rows, "equity") + profit);
-    return res.json({ type, asAt: range.to, assets: pick("asset"), liabilities: pick("liability"), equity: pick("equity"), profitToDate: profit,
-      totals: { assets, liabilities, equity, liabilitiesAndEquity: r2(liabilities + equity), balanced: Math.abs(assets - liabilities - equity) < 0.01 } });
-  }
-  if (type === "ledger") {
-    const accountId = id(req.query.account);
-    const [[acc]] = await pool.query("SELECT id, code, name, type FROM acc_accounts WHERE id = ? AND business_id = ?", [accountId || 0, bid]);
-    if (!acc) return res.json({ type, range, account: null, lines: [] });
-    const [[op]] = await pool.query("SELECT COALESCE(SUM(debit), 0) d, COALESCE(SUM(credit), 0) c FROM acc_lines WHERE account_id = ? AND entry_date < ?", [acc.id, range.from]);
-    const [lines] = await pool.query(
-      `SELECT l.debit, l.credit, l.entry_date, e.id entry_id, e.reference, e.description, e.source_type FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id
-        WHERE l.account_id = ? AND l.entry_date BETWEEN ? AND ? ORDER BY l.entry_date, l.id LIMIT 2000`, [acc.id, range.from, range.to]);
-    let running = normalBalance(acc.type, num(op.d), num(op.c));
-    return res.json({ type, range, account: { id: acc.id, code: acc.code, name: acc.name, type: acc.type }, opening: r2(running),
-      lines: lines.map((l) => { running += normalBalance(acc.type, num(l.debit), num(l.credit)); return { date: String(l.entry_date).slice(0, 10), entryId: l.entry_id, ref: l.reference, description: l.description, source: l.source_type, debit: r2(l.debit), credit: r2(l.credit), balance: r2(running) }; }),
-      closing: r2(running) });
   }
   throw badRequest({ type: "required" });
 }));

@@ -4,7 +4,7 @@ import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { apiRequest, fileUrl } from "../services/api.js";
-import { PageHeader, Tabs, useApi, Loading, EmptyState, DateRange, isoDate, useErrorText } from "./ui.jsx";
+import { PageHeader, Tabs, useApi, Loading, EmptyState, DateRange, isoDate, useErrorText, downloadCsv } from "./ui.jsx";
 import { date, money } from "./format.js";
 import { buildReportPdf, imageData } from "./reportPdf.js";
 
@@ -271,4 +271,43 @@ function OptionSelect({ kind, label, value, onChange }) {
         <option value="">{L("all")}</option>{(d.data?.options || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </select></label>
   );
+}
+
+/*
+ * Export one report of the catalogue from another screen (e.g. Accounting): the same PDF template (business name, logo,
+ * period, totals, page numbers) or an Excel file (CSV) with the same rows.
+ *   const exportReport = useReportExport();   await exportReport("trial_balance", { from, to }, "pdf" | "excel" | "print")
+ */
+export function useReportExport() {
+  const { t, lang, labelOf, fmt, L } = useReportText();
+  const { business } = useAuth();
+  return async (key, params, format) => {
+    const qs = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
+    const r = await apiRequest(`/api/pdf-reports/${key}${qs ? `?${qs}` : ""}`);
+    const title = t(`ui.rpt.r.${key}`);
+    const period = r.asAt ? `${L("asAt")} ${date(r.asAt, lang)}` : r.period ? `${date(r.period.from, lang)} – ${date(r.period.to, lang)}` : `${L("asAt")} ${date(isoDate(new Date()), lang)}`;
+    const file = `${title}${r.subject ? ` - ${r.subject}` : ""} ${isoDate(new Date())}`.replace(/[\\/:*?"<>|]+/g, "-");
+    if (format === "pdf" || format === "print") {
+      const doc = await buildReportPdf({
+        business, logo: await imageData(business?.logoPath ? fileUrl(business.logoPath) : null), report: r, title, subtitle: r.subject || r.branch || "", periodText: period,
+        generatedText: `${L("generated")} ${new Date(r.generatedAt).toLocaleString(lang === "so" ? "so-SO" : "en-GB", { dateStyle: "medium", timeStyle: "short" })}`, L, fmt, labelOf
+      });
+      if (format === "pdf") doc.save(`${file}.pdf`);
+      else printPdf(doc);
+      return;
+    }
+    // Excel: numbers stay numbers (money, quantities), everything else as shown on the report
+    const raw = (c) => ["money", "qty", "int", "pct"].includes(c.type);
+    const cell = (c, v) => (v === null || v === undefined || v === "" ? "" : raw(c) ? Number(v) : fmt(c, v));
+    const rows = [[business?.name || ""], [`${title}${r.subject ? ` · ${r.subject}` : ""}`], [period], []];
+    for (const s of r.stats || []) if (s.value !== null && s.value !== undefined) rows.push([labelOf("f", s.key), s.type === "money" || s.type === "int" ? Number(s.value) : fmt({ type: s.type, key: s.key }, s.value)]);
+    for (const sec of r.sections || []) {
+      rows.push([]);
+      if (sec.title) rows.push([labelOf("sec", sec.title)]);
+      rows.push(sec.columns.map((c) => c.label || labelOf("f", c.key)));
+      for (const row of sec.rows) rows.push(sec.columns.map((c) => cell(c, row[c.key])));
+      if (sec.totals) rows.push(sec.columns.map((c, i) => (i === 0 ? L("total") : sec.totals[c.key] !== undefined ? cell(c, sec.totals[c.key]) : "")));
+    }
+    downloadCsv(`${file}.csv`, rows[0], rows.slice(1));
+  };
 }

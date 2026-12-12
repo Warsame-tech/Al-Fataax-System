@@ -15,6 +15,7 @@ import { can } from "../lib/permissions.js";
 import { ah, id, text, num, badRequest, ensureOwned } from "../lib/http.js";
 import { partyStatement } from "./parties.js";
 import { balances, openDocs, shapeDocs, byParty, aging, sumType, accountingMode } from "./accounting.js";
+import { generalLedger, accountStatement, trialBalance, profitAndLoss, balanceSheet, cashFlow, financialPosition } from "../lib/statements.js";
 import { syncBooks } from "../lib/accounting.js";
 
 const router = Router();
@@ -557,53 +558,89 @@ add("purchase_returns", "summary", "purchasing", "purchases.view", RANGE, async 
 /* ===================== SUMMARY: accounting & finance (the books) ===================== */
 const acc = (key, filters, run, advanced = false) => add(key, "summary", "finance", "accounting.view", filters, run, { accounting: true, advanced });
 const accountRows = (rows) => rows.filter((r) => Math.abs(r.balance) > 0.004).map((r) => ({ code: r.code, account: r.name, amount: r.balance }));
+/* every finance report reads lib/statements.js — the same numbers as the accounting screens */
+const stmtRows = (list) => list.map((r) => ({ code: r.code, account: r.name, amount: r.balance }));
 acc("income_statement", [...RANGE, "branch"], async (req, f) => {
-  const rows = await balances(req.business.id, { from: f.from, to: f.to, branch: f.branch });
-  const rev = sumType(rows, "revenue"), cogs = sumType(rows, "cogs"), exp = sumType(rows, "expense");
+  const p = await profitAndLoss(req.business.id, { from: f.from, to: f.to, branch: f.branch });
+  const t = p.totals;
   const cols = [col("code"), col("account"), col("amount", "money")];
-  return { period: { from: f.from, to: f.to }, stats: [{ key: "revenue", value: rev, type: "money" }, { key: "grossProfit", value: r2(rev - cogs), type: "money" }, { key: "expenses", value: exp, type: "money" }, { key: "netProfit", value: r2(rev - cogs - exp), type: "money" }],
-    sections: [{ title: "revenue", columns: cols, rows: accountRows(rows.filter((r) => r.type === "revenue")), totals: { amount: rev } },
-      { title: "costOfGoods", columns: cols, rows: accountRows(rows.filter((r) => r.type === "cogs")), totals: { amount: cogs } },
-      { title: "expenses", columns: cols, rows: accountRows(rows.filter((r) => r.type === "expense")), totals: { amount: exp } }] };
+  return { period: { from: f.from, to: f.to }, stats: [{ key: "revenue", value: t.revenue, type: "money" }, { key: "grossProfit", value: t.gross, type: "money" },
+    { key: "operatingProfit", value: t.operatingProfit, type: "money" }, { key: "netProfit", value: t.net, type: "money" }],
+    sections: [{ title: "revenue", columns: cols, rows: stmtRows(p.revenue), totals: { amount: t.revenue } },
+      { title: "costOfGoods", columns: cols, rows: [...stmtRows(p.cogs), { code: "", account: "grossProfit", amount: t.gross }], totals: { amount: t.cogs } },
+      { title: "operatingExpenses", columns: cols, rows: [...stmtRows(p.operatingExpenses), { code: "", account: "operatingProfit", amount: t.operatingProfit }], totals: { amount: t.operatingExpenses } },
+      { title: "otherIncome", columns: cols, rows: stmtRows(p.otherIncome), totals: { amount: t.otherIncome } },
+      { title: "otherExpenses", columns: cols, rows: [...stmtRows(p.otherExpenses), { code: "", account: "netProfit", amount: t.net }], totals: { amount: t.otherExpenses } }] };
 });
 acc("balance_sheet", ["to"], async (req, f) => {
-  const rows = await balances(req.business.id, { to: f.to });
-  const profit = r2(sumType(rows, "revenue") - sumType(rows, "cogs", "expense"));
+  const bs = await balanceSheet(req.business.id, { to: f.to });
+  const t = bs.totals;
   const cols = [col("code"), col("account"), col("amount", "money")];
-  const a = sumType(rows, "asset"), l = sumType(rows, "liability"), e = r2(sumType(rows, "equity") + profit);
-  return { asAt: f.to, stats: [{ key: "assets", value: a, type: "money" }, { key: "liabilities", value: l, type: "money" }, { key: "equity", value: e, type: "money" }, { key: "balanced", value: Math.abs(a - l - e) < 0.01 ? "yes" : "no" }],
-    sections: [{ title: "assets", columns: cols, rows: accountRows(rows.filter((r) => r.type === "asset")), totals: { amount: a } },
-      { title: "liabilities", columns: cols, rows: accountRows(rows.filter((r) => r.type === "liability")), totals: { amount: l } },
-      { title: "equity", columns: cols, rows: [...accountRows(rows.filter((r) => r.type === "equity")), { code: "", account: "profitToDate", amount: profit }], totals: { amount: e } }] };
-}, true);
-acc("trial_balance", ["to"], async (req, f) => {
-  const rows = (await balances(req.business.id, { to: f.to })).filter((r) => Math.abs(r.debit) > 0.004 || Math.abs(r.credit) > 0.004)
-    .map((r) => { const net = r2(r.debit - r.credit); return { code: r.code, account: r.name, debit: net > 0 ? net : null, credit: net < 0 ? -net : null }; });
-  return { asAt: f.to, sections: [{ columns: [col("code"), col("account"), col("debit", "money"), col("credit", "money")], rows, totals: { debit: sumBy(rows, "debit"), credit: sumBy(rows, "credit") } }] };
-}, true);
-acc("general_ledger", ["account", ...RANGE], async (req, f) => {
-  if (!f.account) throw badRequest({ account: "required" });
-  const [[a]] = await pool.query("SELECT id, code, name, type FROM acc_accounts WHERE id = ? AND business_id = ?", [f.account, req.business.id]);
-  if (!a) throw badRequest({ account: "required" });
-  const debitNormal = ["asset", "cogs", "expense"].includes(a.type);
-  const [[op]] = await pool.query("SELECT COALESCE(SUM(debit - credit), 0) b FROM acc_lines WHERE account_id = ? AND entry_date < ?", [a.id, f.from]);
-  const [lines] = await pool.query(`SELECT l.entry_date, l.debit, l.credit, e.reference, e.description FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id WHERE l.account_id = ? AND l.entry_date BETWEEN ? AND ? ORDER BY l.entry_date, l.id`, [a.id, f.from, f.to]);
-  let bal = debitNormal ? num(op.b) : -num(op.b);
-  const rows = lines.map((l) => { bal += debitNormal ? num(l.debit) - num(l.credit) : num(l.credit) - num(l.debit); return { date: day(l.entry_date), reference: l.reference || "", description: l.description || "", debit: num(l.debit) ? r2(l.debit) : null, credit: num(l.credit) ? r2(l.credit) : null, balance: r2(bal) }; });
-  return { subject: `${a.code} · ${a.name}`, period: { from: f.from, to: f.to }, stats: [{ key: "opening", value: r2(debitNormal ? op.b : -op.b), type: "money" }, { key: "closing", value: r2(bal), type: "money" }],
-    sections: [{ columns: [col("date", "date"), col("reference"), col("description"), col("debit", "money"), col("credit", "money"), col("balance", "money")], rows, totals: { debit: sumBy(rows, "debit"), credit: sumBy(rows, "credit"), balance: r2(bal) } }] };
-}, true);
-acc("cash_flow", RANGE, async (req, f) => {
-  const [rows] = await pool.query(`SELECT ref_type, direction, SUM(amount) a FROM cash_transactions WHERE business_id = ? AND DATE(occurred_at) BETWEEN ? AND ? AND ref_type <> 'transfer' GROUP BY ref_type, direction`, [req.business.id, f.from, f.to]);
-  const [[open]] = await pool.query(`SELECT COALESCE(SUM(IF(direction = 'in', amount, -amount)), 0) b FROM cash_transactions WHERE business_id = ? AND DATE(occurred_at) < ?`, [req.business.id, f.from]);
-  const FIN = ["adjustment", "opening"];
-  const line = (r) => ({ line: `${r.ref_type}:${r.direction}`, amount: r2(r.direction === "in" ? r.a : -r.a) });
-  const op = rows.filter((r) => !FIN.includes(r.ref_type)).map(line), fin = rows.filter((r) => FIN.includes(r.ref_type)).map(line);
-  const opT = sumBy(op, "amount"), finT = sumBy(fin, "amount");
-  return { period: { from: f.from, to: f.to }, stats: [{ key: "opening", value: r2(open.b), type: "money" }, { key: "operating", value: opT, type: "money" }, { key: "financing", value: finT, type: "money" }, { key: "closing", value: r2(num(open.b) + opT + finT), type: "money" }],
-    sections: [{ title: "operating", columns: [col("line"), col("amount", "money")], rows: op, totals: { amount: opT } },
-      { title: "financing", columns: [col("line"), col("amount", "money")], rows: fin, totals: { amount: finT } }] };
+  return { asAt: f.to, stats: [{ key: "assets", value: t.assets, type: "money" }, { key: "liabilities", value: t.liabilities, type: "money" }, { key: "equity", value: t.equity, type: "money" },
+    { key: "balanced", value: t.balanced ? "yes" : "no" }],
+    sections: [{ title: "currentAssets", columns: cols, rows: stmtRows(bs.currentAssets), totals: { amount: t.currentAssets } },
+      { title: "nonCurrentAssets", columns: cols, rows: stmtRows(bs.nonCurrentAssets), totals: { amount: t.nonCurrentAssets } },
+      { title: "currentLiabilities", columns: cols, rows: stmtRows(bs.currentLiabilities), totals: { amount: t.currentLiabilities } },
+      { title: "longTermLiabilities", columns: cols, rows: stmtRows(bs.longTermLiabilities), totals: { amount: t.longTermLiabilities } },
+      { title: "equity", columns: cols, rows: [...stmtRows(bs.equity), { code: "", account: "profitToDate", amount: bs.profitToDate }], totals: { amount: t.equity } },
+      { title: "summary", columns: [col("line"), col("amount", "money")], rows: [{ line: "totalAssets", amount: t.assets }, { line: "totalLiabilitiesAndEquity", amount: t.liabilitiesAndEquity }, { line: "difference", amount: t.difference }] }] };
 });
+acc("trial_balance", [...RANGE, "branch"], async (req, f) => {
+  const tb = await trialBalance(req.business.id, { from: f.from, to: f.to, branch: f.branch });
+  const blank = (v) => (Math.abs(v) > 0.004 ? v : null);
+  const rows = tb.accounts.map((a) => ({ code: a.code, account: a.name, openingDebit: blank(a.openingDebit), openingCredit: blank(a.openingCredit), debit: blank(a.debit), credit: blank(a.credit),
+    closingDebit: blank(a.closingDebit), closingCredit: blank(a.closingCredit) }));
+  return { period: { from: f.from, to: f.to }, stats: [{ key: "debit", value: tb.totals.closingDebit, type: "money" }, { key: "credit", value: tb.totals.closingCredit, type: "money" },
+    { key: "difference", value: tb.difference, type: "money" }, { key: "balanced", value: tb.balanced ? "yes" : "no" }],
+    sections: [{ columns: [col("code"), col("account"), col("openingDebit", "money"), col("openingCredit", "money"), col("debit", "money"), col("credit", "money"), col("closingDebit", "money"), col("closingCredit", "money")],
+      rows, totals: tb.totals }] };
+});
+acc("gl_summary", [...RANGE, "branch"], async (req, f) => {
+  const gl = await generalLedger(req.business.id, { from: f.from, to: f.to, branch: f.branch });
+  const rows = gl.accounts.map((a) => ({ code: a.code, account: a.name, type: a.type, opening: a.opening, debit: a.debit || null, credit: a.credit || null, closing: a.closing }));
+  return { period: { from: f.from, to: f.to }, stats: [{ key: "accounts", value: rows.length, type: "int" }, { key: "debit", value: gl.totals.debit, type: "money" }, { key: "credit", value: gl.totals.credit, type: "money" }],
+    sections: [{ columns: [col("code"), col("account"), col("type"), col("opening", "money"), col("debit", "money"), col("credit", "money"), col("closing", "money")], rows, totals: { debit: gl.totals.debit, credit: gl.totals.credit } }] };
+});
+acc("general_ledger", ["account", ...RANGE, "branch"], async (req, f) => {
+  if (!f.account) throw badRequest({ account: "required" });
+  const st = await accountStatement(req.business.id, f.account, { from: f.from, to: f.to, branch: f.branch, source: req.query.source || null, q: req.query.q || null, pageSize: 500 });
+  if (!st) throw badRequest({ account: "required" });
+  const rows = st.allLines.map((l) => ({ date: l.date, reference: l.ref || "", description: l.description || "", type: l.source, debit: l.debit || null, credit: l.credit || null, balance: l.balance }));
+  return { subject: `${st.account.code} · ${st.account.name}`, period: { from: f.from, to: f.to }, stats: [{ key: "opening", value: st.opening, type: "money" }, { key: "debit", value: st.totals.debit, type: "money" },
+    { key: "credit", value: st.totals.credit, type: "money" }, { key: "closing", value: st.closing, type: "money" }],
+    sections: [{ columns: [col("date", "date"), col("reference"), col("description"), col("type"), col("debit", "money"), col("credit", "money"), col("balance", "money")], rows, totals: { debit: st.totals.debit, credit: st.totals.credit, balance: st.closing } }] };
+});
+acc("cash_flow", RANGE, async (req, f) => {
+  const cf = await cashFlow(req.business.id, { from: f.from, to: f.to });
+  const t = cf.totals;
+  const cols = [col("account"), col("inflow", "money"), col("outflow", "money"), col("net", "money")];
+  const rowsOf = (list) => list.map((x) => ({ account: x.name, inflow: x.inflow || null, outflow: x.outflow || null, net: x.net }));
+  const sec = (title, list, total) => ({ title, columns: cols, rows: rowsOf(list), totals: { net: total } });
+  return { period: { from: f.from, to: f.to }, stats: [{ key: "opening", value: t.opening, type: "money" }, { key: "netChange", value: t.netChange, type: "money" }, { key: "closing", value: t.closing, type: "money" }],
+    sections: [sec("operating", cf.operating, t.operating), sec("investing", cf.investing, t.investing), sec("financing", cf.financing, t.financing),
+      ...(cf.transfers.length ? [sec("transfers", cf.transfers, t.transfers)] : []),
+      { title: "summary", columns: [col("line"), col("amount", "money")], rows: [{ line: "opening", amount: t.opening }, { line: "operating", amount: t.operating }, { line: "investing", amount: t.investing },
+        { line: "financing", amount: t.financing }, ...(cf.transfers.length ? [{ line: "transfers", amount: t.transfers }] : []), { line: "closing", amount: t.closing }] }] };
+});
+acc("financial_position", ["to"], async (req, f) => {
+  const fp = await financialPosition(req.business.id, { to: f.to });
+  const x = fp.figures;
+  const money = ["cash", "receivables", "inventory", "currentAssets", "totalAssets", "payables", "taxes", "currentLiabilities", "totalLiabilities", "equity", "profitToDate", "workingCapital"];
+  return { asAt: f.to, stats: [{ key: "totalAssets", value: x.totalAssets, type: "money" }, { key: "totalLiabilities", value: x.totalLiabilities, type: "money" }, { key: "equity", value: x.equity, type: "money" },
+    { key: "workingCapital", value: x.workingCapital, type: "money" }],
+    sections: [{ columns: [col("line"), col("amount", "money")], rows: money.map((k) => ({ line: k, amount: x[k] })) },
+      { title: "ratios", columns: [col("line"), col("value")], rows: [{ line: "currentRatio", value: x.currentRatio ?? "—" }, { line: "debtToEquity", value: x.debtToEquity ?? "—" }] }] };
+});
+for (const [key, sections] of [["income_summary", ["operatingRevenue", "otherIncome"]], ["expense_summary", ["cogs", "operatingExpenses", "otherExpenses"]]]) {
+  acc(key, [...RANGE, "branch"], async (req, f) => {
+    const p = await profitAndLoss(req.business.id, { from: f.from, to: f.to, branch: f.branch });
+    const pick = { operatingRevenue: p.revenue, otherIncome: p.otherIncome, cogs: p.cogs, operatingExpenses: p.operatingExpenses, otherExpenses: p.otherExpenses };
+    const cols = [col("code"), col("account"), col("amount", "money")];
+    const secs = sections.map((sKey) => ({ title: sKey === "operatingRevenue" ? "revenue" : sKey === "cogs" ? "costOfGoods" : sKey, columns: cols, rows: stmtRows(pick[sKey]), totals: { amount: sumBy(stmtRows(pick[sKey]), "amount") } }));
+    const total = r2(secs.reduce((s2, x) => s2 + (x.totals.amount || 0), 0));
+    return { period: { from: f.from, to: f.to }, stats: [{ key: "total", value: total, type: "money" }], sections: secs };
+  });
+}
 acc("receivables_payables", [], async (req) => {
   const c = byParty(shapeDocs(await openDocs(req.business.id, "customer"))), s = byParty(shapeDocs(await openDocs(req.business.id, "supplier")));
   const cols = [col("name"), col("documents", "int"), col("remaining", "money"), col("overdue", "money")];
