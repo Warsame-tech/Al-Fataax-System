@@ -135,7 +135,9 @@
 .party-card { display: grid; grid-template-columns: 1.4fr 1fr auto; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; background: #fff; border: 1px solid #e8ebf3; }
 .party-card__main { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .party-card__main > div { display: grid; min-width: 0; }
-.party-card__main strong { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.party-card__main strong { display: flex; align-items: center; min-width: 0; color: var(--ink); }
+.party-card__name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.party-card__main strong .tier-tag { flex: none; }   /* a long name shortens, the tag always shows */
 .party-card__main small { color: var(--muted); font-size: .84rem; }
 .party-card__avatar { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px; background: var(--navy); color: #fff; font-weight: 600; }
 .party-card__bal { display: grid; justify-items: start; gap: 2px; }
@@ -251,6 +253,18 @@
 .doc-form__bar {
   position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 14px 18px; border-radius: 16px; background: #fff; border: 1px solid #e8ebf3; box-shadow: 0 -10px 24px -20px rgba(11, 13, 61, .45);
+}
+/* phones: one slim row — the figures scroll sideways (total first), the buttons stay at the end */
+@media (max-width: 600px) {
+  .doc-form__bar { gap: 8px; padding: 8px 10px; border-radius: 12px; }
+  .doc-form__bar .pos__totals--inline { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; gap: 14px; overflow-x: auto; font-size: .82rem; scrollbar-width: none; }
+  .doc-form__bar .pos__totals--inline div { flex: none; display: grid; gap: 0; line-height: 1.2; }
+  .doc-form__bar .pos__totals--inline .is-total { order: -1; font-size: 1rem; }
+  .doc-form__bar dt { font-size: .72rem; }
+  .doc-form__bar > :not(dl):not(.btn) { flex: 1 1 100%; order: -2; margin: 0; }
+  .doc-form__bar .btn--lg { min-height: 42px; padding: 8px 14px; font-size: .9rem; }
+  .doc-form__bar .btn--outline.btn--lg > span { display: none; }
+  .doc-form__bar .btn--outline.btn--lg { padding: 8px 11px; }
 }
 .lines { display: grid; gap: 12px; }
 .lines__add { position: relative; }
@@ -830,6 +844,16 @@
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .filters .search-box { flex: 1 1 220px; }
 .filters .input--auto { max-width: 220px; }
+/* phones: search + a "Filters" button; the drop-downs open under it */
+.filters__toggle { display: none; }
+.filters__toggle .icon { width: 16px; height: 16px; }
+.filters__count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: .75rem; font-weight: 600; }
+@media (max-width: 600px) {
+  .filters--collapsible .search-box { flex: 1 1 0; min-width: 0; }
+  .filters--collapsible .filters__toggle { display: inline-flex; flex: none; }
+  .filters--collapsible .filters__toggle[aria-expanded="true"] { border-color: var(--blue); color: var(--blue); background: var(--blue-50); }
+  .filters--collapsible:not(.is-open) > select { display: none; }
+}
 .th-sort button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
 .th-sort[aria-sort="ascending"] button, .th-sort[aria-sort="descending"] button { color: var(--navy); font-weight: 600; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -1975,6 +1999,22 @@ tr.is-danger td { background: #fff5f5; }
 .acc-asat { display: inline-flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted); white-space: nowrap; }
 .acc-export { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .acc-export .btn .icon { width: 15px; height: 15px; }
+.acc-view__filters > *, .acc-view__filters select { min-width: 0; max-width: 100%; }
+
+/* phones: three small section tabs side by side, filters one per row inside the card */
+@media (max-width: 760px) {
+  .acc-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+  .acc-nav__item { flex-direction: column; justify-content: center; gap: 6px; padding: 10px 6px; border-radius: 12px; text-align: center; }
+  .acc-nav__icon { width: 32px; height: 32px; border-radius: 9px; }
+  .acc-nav__icon .icon { width: 17px; height: 17px; }
+  .acc-nav__text strong { font-size: .8rem; line-height: 1.2; }
+  .acc-nav__text small { display: none; }
+  .acc-view__filters { gap: 8px; padding: 8px; }
+  .acc-view__filters > * { flex: 1 1 100%; }
+  .acc-view__filters select, .acc-period select { width: 100%; }
+  .acc-period select { flex: 1 1 150px; }
+  .acc-search { max-width: none; }
+}
 
 /* summary figures */
 .acc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; }

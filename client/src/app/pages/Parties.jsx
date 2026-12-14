@@ -45,7 +45,7 @@ export default function Parties({ kind }) {
               <div className="party-card__main">
                 <span className="party-card__avatar">{p.name.slice(0, 1).toUpperCase()}</span>
                 <div>
-                  <strong>{p.name}{p.priceTier === "wholesale" && <span className="track-tag tier-tag">{t("ui.pricing.tierShort.wholesale")}</span>}</strong>
+                  <strong><span className="party-card__name">{p.name}</span>{p.priceTier === "wholesale" && <span className="track-tag tier-tag">{t("ui.pricing.tierShort.wholesale")}</span>}</strong>
                   <small>{[p.phone, p.email].filter(Boolean).join(" · ") || "—"}</small>
                 </div>
               </div>

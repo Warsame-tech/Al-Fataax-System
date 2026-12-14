@@ -122,6 +122,26 @@ select.input {
   .app-bar__actions > :first-child { margin-left: auto; }
   .branch-switch { order: 9; flex: 1 0 100%; min-height: 36px; margin-bottom: 4px; }
   .branch-switch select { flex: 1; max-width: none; }
+  /* phones: everything on one row — keyboard-shortcut help is useless on a touch screen */
+  .app-bar .app-bar__inner { gap: 6px; min-height: 54px; padding-inline: 10px; }
+  .app-bar .app-bar__brand { flex: none; }
+  .app-bar .app-bar__brand img { height: 24px; }
+  .app-bar .quick-nav__help { display: none; }
+  .app-bar .quick-nav__search { min-height: 34px; padding: 4px 8px; }
+  .app-bar .lang-switch { padding: 2px; }
+  .app-bar .lang-switch button { min-height: 30px; padding: 2px 7px; font-size: .78rem; }
+  .app-bar .bell__btn { width: 34px; height: 34px; }
+  .app-user__avatar { width: 32px; height: 32px; }
+  .app-user__avatar .icon { width: 18px; height: 18px; }
+  .app-signout { padding: 6px 8px; }
+}
+@media (max-width: 350px) {
+  .app-bar .app-bar__inner { gap: 4px; padding-inline: 6px; }
+  .app-bar .app-bar__brand img { height: 20px; }
+  .app-bar .quick-nav__search { padding: 4px 6px; }
+  .app-bar .lang-switch button { padding: 2px 5px; }
+  .app-user__avatar { width: 30px; height: 30px; }
+  .app-signout { padding: 5px 6px; }
 }
 
 /* -------------------------------------------------------------------------

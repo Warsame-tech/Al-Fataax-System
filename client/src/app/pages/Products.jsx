@@ -142,6 +142,7 @@ export default function Products() {
   const [importing, setImporting] = useState(false);
   const [settings, setSettings] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);   // phones: the drop-down filters hide behind one button
   const products = list.data?.products || [];
   const o = options.data || {};
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setPage(1); };
@@ -188,8 +189,11 @@ export default function Products() {
         </>
       } />
 
-      <div className="filters">
+      <div className={`filters filters--collapsible${filtersOpen ? " is-open" : ""}`}>
         <SearchBox value={f.q} onChange={(v) => set("q", v)} placeholder={t(profile.variants.includes("shade") ? "ui.products.searchPhVariants" : "ui.products.searchPh")} />
+        <button type="button" className="btn btn--outline filters__toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>
+          <Icon name="layers" /><span>{t("ui.products.filtersBtn")}</span>{active - (f.q ? 1 : 0) > 0 && <span className="filters__count">{active - (f.q ? 1 : 0)}</span>}
+        </button>
         <select className="input input--auto" value={f.brandId} onChange={(e) => set("brandId", e.target.value)} aria-label={t("ui.products.brand")}>
           <option value="">{t("ui.products.allBrands")}</option>
           {(o.brands || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
