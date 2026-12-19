@@ -79,7 +79,7 @@ select.input {
 .app-spinner { width: 40px; height: 40px; border-radius: 50%; border: 4px solid #e3e7f3; border-top-color: var(--orange); animation: spin .8s linear infinite; }
 
 .app-bar { position: sticky; top: 0; z-index: 40; background: #fff; border-bottom: 1px solid #e8ebf3; }
-.app-bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: linear-gradient(90deg, var(--orange), var(--blue)); }
+.app-bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--blue); }
 .app-bar__inner { display: flex; align-items: center; gap: 18px; max-width: 1360px; margin-inline: auto; min-height: 70px; padding-inline: clamp(16px, 3vw, 32px); }
 .app-bar__brand img { height: 36px; width: auto; }
 .app-bar__business { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 18px; border-left: 1px solid #e8ebf3; }

@@ -84,6 +84,13 @@ switch only between those (enforced in `middleware/auth.js`). Owners always see 
 | billing | Finance Admin | business payments, reports |
 | support | Support Agent | support, messages, announcements, notes |
 
+## Server dashboard
+
+Super admin → Hosting & data → **Server** (`/admin/health`, perm `hosting`; `GET /api/admin/server`): CPU, memory (Linux: MemAvailable),
+disk, MySQL status (version, connections, queries/s, slow queries), the size of the central database and of every business database,
+backups (last, failed, last 7 days), the app process, and requests per minute for the last 60 minutes. Traffic is counted in memory by
+`lib/metrics.js` (counts and times only, nothing about who) and starts again when the app restarts. The page refreshes every 15 s.
+
 ## Backups
 
 `lib/backups.js` writes gzip JSON-lines files (`{table,row}` per line) to `BACKUP_DIR`: the core, or one business
@@ -116,7 +123,7 @@ then drops those tables and the views `subscription_plans` and `platform_payment
 
 * The sidebar is one list without sub-menus: Dashboard, Businesses, Register a business, Business types, Branches, Payments,
   Hosting & domains, Databases, Users, Super admins, Activity log, Security, Settings, Export data (each shown only with its permission).
-  My account opens from the name in the top bar. Support, announcements, reports, backups and health have no menu item; their pages still open from links.
+  My account opens from the name in the top bar. Support, announcements, reports and backups have no menu item; their pages still open from links.
 * **Payments** (`business_payments`, central database, permission `billing`): the super admin records what a business paid Faatix
   for a month (amount in USD, method, date paid, reference, note). The page shows every business for the chosen month, paid or not,
   that month's payments and the last 12 months. The dashboard shows this month's total and how many active businesses have not paid.

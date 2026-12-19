@@ -748,7 +748,7 @@ const en = {
     barcodeExistsHelp: "No new product is created. Open the existing one or add stock to it.",
     lowStockAlert: "Low Stock Alert Level", lowStockAlertHint: "Alert when stock reaches or falls below this number.",
     stockSeparate: "Stock is entered separately: after saving, use Stock → Opening stock or Add stock.",
-    openingTitle: "Opening stock", openingQty: "Quantity you have now ({unit})", openingRolls: "Rolls you have now",
+    openingTitle: "Opening stock", openingPh: "Enter a quantity", openingQty: "Quantity you have now ({unit})", openingRolls: "Rolls you have now",
     openingHint: "Optional — leave empty if you have none yet. You can also add it later in Stock → Opening stock.",
     openingUnique: "A one-of-a-kind piece: 1 or nothing.", openingMenu: "Menu items and extras have no stock — they use their ingredients.",
     units: { pcs: "pcs", bottle: "bottle", box: "box", pack: "pack", carton: "carton", kg: "kg", g: "g", liter: "liter", ml: "ml", meter: "meter", yard: "yard", roll: "roll", pair: "pair", dozen: "dozen", tube: "tube", tablet: "tablet", capsule: "capsule", sachet: "sachet", ampoule: "ampoule", vial: "vial", set: "set", spool: "spool" },
@@ -963,6 +963,21 @@ const en = {
     title: "Notifications", empty: "You're all caught up.",
     types: { lowStock: "{ref} is running low ({amount} left)", outOfStock: "{ref} is out of stock", invoiceOverdue: "Invoice {ref} is overdue", invoiceDue: "Invoice {ref} is due soon", supplierDue: "You owe {ref}" }
   },
+  server: {
+    title: "Server", sub: "How the server, the database and the app are doing right now.", updated: "Updated {time} · refreshes every 15 seconds", refresh: "Refresh",
+    allGood: "Everything is working", attention: "Needs attention", dbDown: "Database not reachable",
+    requestsHour: "Requests (last hour)", avgResponse: "Average response", errorsHour: "Server errors (last hour)", appUp: "App running for",
+    machine: "Machine", cpu: "Processor (CPU)", memory: "Memory (RAM)", disk: "Disk", swap: "Swap", ofTotal: "{used} of {total}", high: "High", veryHigh: "Very high",
+    host: "Server name", os: "System", cpuModel: "Processor", cores: "{n} cores", load: "Load (1 · 5 · 15 min)", machineUp: "Machine running for",
+    traffic: "Requests per minute — last 60 minutes", minAgo: "60 min ago", halfway: "30 min ago", now: "now", tipRequests: "{n} requests", tipAvg: "average {ms} ms",
+    tipErrors: "{n} server errors", errDot: "Red dot = a minute with server errors", asTable: "Show as table", minute: "Minute", requests: "Requests", avgMs: "Average (ms)", errors: "Server errors", noTraffic: "No requests yet since the app started.",
+    database: "Database", connected: "Connected", notConnected: "Not connected", version: "Version", ping: "Response time", connections: "Connections", connOf: "{n} of {max}",
+    qps: "Queries per second", slow: "Slow queries", dbUp: "Database running for",
+    sizes: "Database sizes", central: "Central database", centralHint: "Platform data + {n} businesses kept in it", ownDbs: "Business databases", ownHint: "{n} businesses with their own database", largest: "Largest business databases", noOwn: "No business has its own database yet.",
+    app: "App", nodeVersion: "Node.js version", mode: "Mode", appMemory: "App memory", heap: "JavaScript memory", loopDelay: "Event loop delay", sinceStart: "Requests since start",
+    backups: "Backups", lastBackup: "Last backup", noBackup: "No backup yet", oldBackup: "The last backup is more than 2 days old", lastFailed: "Last failed backup", weekBackups: "Backups in the last 7 days", backupSize: "Space used by backups", openBackups: "Open Backups",
+    businesses: "Businesses by status", never: "never", noAccess: "Only super admins with Hosting access can see the server."
+  },
   admin: {
     title: "Super Admin", signInTitle: "Platform administration", signIn: "Sign in", username: "Username or email", password: "Password",
     invalid: "Wrong username or password.", overview: "Overview", businesses: "Businesses", audit: "Platform activity", signOut: "Sign out",
@@ -972,7 +987,7 @@ const en = {
     deactivate: "Deactivate", reasonRequired: "Give a reason (shown in the audit log).", usage: "Usage", activity: "Recent activity",
     privacy: "For privacy, admins see business summaries only — not individual financial records.", dbUnreachable: "Its database is not reachable", dbUnreachableHelp: "See Databases for the error, then run its migration or check the database server.", businessUser: "Business",
     side: { groups: { business: "Businesses", infra: "Hosting & data", people: "People & security", system: "System" }, dashboard: "Dashboard", businesses: "Businesses", register: "Register a business", types: "Business types", branches: "Branches", payments: "Payments",
-      hosting: "Hosting & domains", databases: "Databases", users: "Users", admins: "Super admins", activity: "Activity log", security: "Security", settings: "Settings", export: "Export data" },
+      server: "Server", hosting: "Hosting & domains", databases: "Databases", users: "Users", admins: "Super admins", activity: "Activity log", security: "Security", settings: "Settings", export: "Export data" },
     menu: {
       dashboard: "Dashboard", businesses: "Businesses", trials: "Trials", users: "Users", activity: "Activity & security", account: "My account",
       overview: "Overview", health: "System health", all: "All businesses", active: "Active", suspended: "Suspended", deactivated: "Deactivated", newest: "New (30 days)", types: "Business types",
@@ -1738,7 +1753,7 @@ const so = {
     barcodeExistsHelp: "Alaab cusub lama samaynayo. Fur tan jirta ama kayd ku dar.",
     lowStockAlert: "Heerka Digniinta Kayd Yar", lowStockAlertHint: "Digniin marka kaydku gaadho ama ka hooseeyo tiradan.",
     stockSeparate: "Kaydka si gaar ah ayaa loo geliyaa: kaydinta kadib, isticmaal Kaydka → Kayd furitaan ama Ku dar kayd.",
-    openingTitle: "Kaydka furitaanka", openingQty: "Tirada aad hadda haysato ({unit})", openingRolls: "Duubabka aad hadda haysato",
+    openingTitle: "Kaydka furitaanka", openingPh: "Geli tirada", openingQty: "Tirada aad hadda haysato ({unit})", openingRolls: "Duubabka aad hadda haysato",
     openingHint: "Ikhtiyaari — ka tag madhan haddii aadan weli haysan. Waxaad sidoo kale ku dari kartaa mar dambe Kaydka → Kayd furitaan.",
     openingUnique: "Shay keli ah: 1 ama waxba.", openingMenu: "Cuntooyinka menu-ga iyo waxyaabaha lagu daro kayd ma leh — waxay isticmaalaan walxahooda.",
     units: { pcs: "xabbo", bottle: "dhalo", box: "sanduuq", pack: "baakad", carton: "kartoon", kg: "kg", g: "g", liter: "litir", ml: "ml", meter: "mitir", yard: "yaard", roll: "duub", pair: "lammaane", dozen: "dersin", tube: "tuubo", tablet: "kiniin", capsule: "kaabsal", sachet: "kiish", ampoule: "ampuul", vial: "dhalo irbad", set: "set", spool: "kabbad" },
@@ -1953,6 +1968,21 @@ const so = {
     title: "Ogeysiisyo", empty: "Wax cusub ma jiraan.",
     types: { lowStock: "{ref} kaydkiisu wuu yaraanayaa ({amount} ayaa haray)", outOfStock: "{ref} kaydkiisu waa dhammaaday", invoiceOverdue: "Qaansheegta {ref} waqtigeedii waa dhaafay", invoiceDue: "Qaansheegta {ref} dhowaan ayay bixinteedu tahay", supplierDue: "Waxaad ku leedahay {ref}" }
   },
+  server: {
+    title: "Server-ka", sub: "Sida server-ka, keydka xogta iyo app-ku u shaqeynayaan hadda.", updated: "La cusboonaysiiyay {time} · 15-kii ilbiriqsi mar", refresh: "Cusboonaysii",
+    allGood: "Wax walba way shaqeynayaan", attention: "Waxaa loo baahan yahay fiiro", dbDown: "Keydka xogta lama gaari karo",
+    requestsHour: "Codsiyada (saacaddii u dambeysay)", avgResponse: "Celceliska jawaabta", errorsHour: "Khaladaadka server-ka (saacaddii u dambeysay)", appUp: "App-ku wuxuu shaqeynayay",
+    machine: "Mashiinka", cpu: "Processor-ka (CPU)", memory: "Xusuusta (RAM)", disk: "Disk-ga", swap: "Swap", ofTotal: "{used} ka mid ah {total}", high: "Sare", veryHigh: "Aad u sare",
+    host: "Magaca server-ka", os: "Nidaamka", cpuModel: "Processor", cores: "{n} cores", load: "Culeyska (1 · 5 · 15 daqiiqo)", machineUp: "Mashiinku wuxuu shaqeynayay",
+    traffic: "Codsiyada daqiiqaddii — 60-kii daqiiqo ee u dambeeyay", minAgo: "60 daqiiqo ka hor", halfway: "30 daqiiqo ka hor", now: "hadda", tipRequests: "{n} codsi", tipAvg: "celcelis {ms} ms",
+    tipErrors: "{n} khalad server", errDot: "Dhibic cas = daqiiqad ay ku jiraan khaladaad server", asTable: "U muuji shax ahaan", minute: "Daqiiqad", requests: "Codsiyo", avgMs: "Celcelis (ms)", errors: "Khaladaad server", noTraffic: "Weli codsi ma jiro tan iyo markii app-ku bilaabmay.",
+    database: "Keydka xogta", connected: "Waa ku xiran yahay", notConnected: "Kuma xirna", version: "Nooca", ping: "Waqtiga jawaabta", connections: "Xiriirada", connOf: "{n} ka mid ah {max}",
+    qps: "Su'aalaha ilbiriqsigii", slow: "Su'aalaha gaabiska ah", dbUp: "Keydku wuxuu shaqeynayay",
+    sizes: "Cabbirka keydadka", central: "Keydka dhexe", centralHint: "Xogta platform-ka + {n} ganacsi oo ku jira", ownDbs: "Keydadka ganacsiyada", ownHint: "{n} ganacsi oo leh keyd u gaar ah", largest: "Keydadka ganacsiyada ugu waaweyn", noOwn: "Weli ganacsi ma laha keyd u gaar ah.",
+    app: "App-ka", nodeVersion: "Nooca Node.js", mode: "Habka", appMemory: "Xusuusta app-ka", heap: "Xusuusta JavaScript", loopDelay: "Daahitaanka event loop", sinceStart: "Codsiyada tan iyo bilowga",
+    backups: "Kaydinta (backup)", lastBackup: "Backup-kii u dambeeyay", noBackup: "Weli backup ma jiro", oldBackup: "Backup-kii u dambeeyay wuxuu ka weyn yahay 2 maalmood", lastFailed: "Backup-kii u dambeeyay ee fashilmay", weekBackups: "Backup-yada 7-dii maalmood", backupSize: "Booska backup-yadu qaataan", openBackups: "Fur Backup-yada",
+    businesses: "Ganacsiyada xaaladdooda", never: "weligeed", noAccess: "Super admin-yada leh ogolaanshaha Hosting oo keliya ayaa arki kara server-ka."
+  },
   admin: {
     title: "Maamulaha Sare", signInTitle: "Maamulka madasha", signIn: "Soo gal", username: "Magaca isticmaalaha ama iimayl", password: "Furaha sirta ah",
     invalid: "Magaca ama furaha sirta ah waa khalad.", overview: "Guudmar", businesses: "Ganacsiyada", audit: "Dhaqdhaqaaqa madasha", signOut: "Ka bax",
@@ -1962,7 +1992,7 @@ const so = {
     deactivate: "Xir", reasonRequired: "Qor sababta (waxay ka muuqan doontaa diiwaanka).", usage: "Isticmaalka", activity: "Dhaqdhaqaaqa dhowaa",
     privacy: "Asturnaanta awgeed, maamulayaashu waxay arkaan kaliya soo koobidda ganacsiga — ma aha diiwaannada maaliyadeed ee gaarka ah.", dbUnreachable: "Kaydkiisa xogta lama gaari karo", dbUnreachableHelp: "Ka eeg Databases khaladka, kadibna cusboonaysii ama hubi server-ka xogta.", businessUser: "Ganacsi",
     side: { groups: { business: "Ganacsiyada", infra: "Martigelinta & xogta", people: "Dadka & amniga", system: "Nidaamka" }, dashboard: "Guddiga", businesses: "Ganacsiyada", register: "Diiwaangeli ganacsi", types: "Noocyada ganacsiga", branches: "Laamaha", payments: "Lacag-bixinta",
-      hosting: "Martigelinta & domain-yada", databases: "Kaydadka xogta", users: "Isticmaalayaasha", admins: "Super admin-yada", activity: "Diiwaanka dhaqdhaqaaqa", security: "Amniga", settings: "Dejinta", export: "Soo dhoofi xogta" },
+      server: "Server-ka", hosting: "Martigelinta & domain-yada", databases: "Kaydadka xogta", users: "Isticmaalayaasha", admins: "Super admin-yada", activity: "Diiwaanka dhaqdhaqaaqa", security: "Amniga", settings: "Dejinta", export: "Soo dhoofi xogta" },
     menu: {
       dashboard: "Guddiga", businesses: "Ganacsiyada", trials: "Tijaabooyinka", users: "Isticmaalayaasha", activity: "Dhaqdhaqaaqa & amniga", account: "Xisaabtayda",
       overview: "Guudmar", health: "Caafimaadka nidaamka", all: "Dhammaan ganacsiyada", active: "Firfircoon", suspended: "La hakiyay", deactivated: "La joojiyay", newest: "Cusub (30 maalmood)", types: "Noocyada ganacsiga",

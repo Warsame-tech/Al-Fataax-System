@@ -8,6 +8,7 @@ import { date, fill } from "../app/format.js";
 import usePageTitle from "../hooks/usePageTitle.js";
 import logo from "../assets/faatix-logo.png";
 import AdminDashboard from "./AdminDashboard.jsx";
+import ServerDashboard from "./AdminServer.jsx";
 import { Tickets, Messages } from "./AdminSupport.jsx";
 import { Announcements, Reports, Security, AdminsPage, SettingsPage, ExportPage, AccountPage, ShownOnce, SetPasswordModal } from "./AdminPlatform.jsx";
 import Payments from "./AdminPayments.jsx";
@@ -18,7 +19,7 @@ import { RegisterBusiness, ProvisioningRoute, Hosting, Databases, Backups, Branc
  * Super Admin (platform owner) area — separate sign-in and session from businesses.
  * The sidebar (MENU) is one list without sub-menus; an item shows only to roles with its permission (`perm`, lib/platform.js ADMIN_ROLES).
  * Pages live in AdminDashboard / AdminTenancy / AdminPayments / AdminPlatform; businesses, business types, users and activity are here.
- * Pages without a menu item (support, announcements, reports, backups, health) still open from their links.
+ * Pages without a menu item (support, announcements, reports, backups) still open from their links.
  */
 const MENU = [
   { to: "/admin", label: "dashboard", icon: "grid" },
@@ -29,6 +30,7 @@ const MENU = [
     { to: "/admin/branches", label: "branches", icon: "branch" },
     { to: "/admin/payments", label: "payments", icon: "credit-card", perm: "billing" }] },
   { group: "infra", icon: "server", items: [
+    { to: "/admin/health", label: "server", icon: "activity", perm: "hosting" },
     { to: "/admin/hosting", label: "hosting", icon: "globe" },
     { to: "/admin/databases", label: "databases", icon: "database", perm: "databases" }] },
   { group: "people", icon: "users", items: [
@@ -123,7 +125,7 @@ function AdminShell({ onSignOut }) {
         <main className="app-main admin-main">
           <Routes>
             <Route index element={<AdminDashboard can={can} />} />
-            <Route path="health" element={<Health />} />
+            <Route path="health" element={<ServerDashboard can={can} />} />
             <Route path="businesses" element={<Businesses />} />
             <Route path="businesses/create" element={can("provision") ? <RegisterBusiness /> : <Navigate to="/admin/businesses" replace />} />
             <Route path="businesses/:id/setup" element={<ProvisioningRoute can={can} />} />
@@ -200,17 +202,6 @@ function HealthCard({ health, long = false }) {
         <div><dt>{long ? t("ui.admin.nodeVersion") : "Node.js"}</dt><dd>{health.node}</dd></div>
       </dl>
     </section>
-  );
-}
-
-function Health() {
-  const { t } = useLanguage();
-  const o = useApi("/api/admin/overview");
-  return (
-    <div className="page">
-      <h1 className="admin-title">{t("ui.admin.menu.health")}</h1>
-      {!o.data ? <Loading /> : <HealthCard health={o.data.health} long />}
-    </div>
   );
 }
 

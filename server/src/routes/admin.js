@@ -1,8 +1,12 @@
+import os from "node:os";
+import fsp from "node:fs/promises";
 import { Router } from "express";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
-import { pool, checkDatabase } from "../config/db.js";
+import { pool, checkDatabase, adminPool } from "../config/db.js";
+import { trafficReport } from "../lib/metrics.js";
+import { BACKUP_DIR } from "../lib/backups.js";
 import { env } from "../config/env.js";
 import { audit } from "../middleware/auth.js";
 import { ah, id, text, optText, num, badRequest, conflict } from "../lib/http.js";
@@ -73,6 +77,70 @@ router.use(ah(async (req, res, next) => {
 router.get("/me", (req, res) => res.json({ admin: { id: req.admin.id, username: req.admin.username, email: req.admin.email, role: req.admin.role,
   permissions: ADMIN_ROLES[req.admin.role] || [], twoFactor: Boolean(req.admin.totp_enabled) } }));
 router.use(requireAdminPerm("view"));   // every page below needs at least "view"
+
+/* GET /api/admin/server — the Server dashboard: machine (CPU, memory, disk), the app, MySQL, the size of every database,
+ * backups and live traffic (lib/metrics.js). Read-only; numbers only — no passwords, keys or business records. */
+const round1 = (v) => Math.round(Number(v) * 10) / 10;
+async function cpuPercent() {
+  const snap = () => os.cpus().map((c) => c.times);
+  const a = snap(); await new Promise((r) => setTimeout(r, 300)); const b = snap();
+  let idle = 0, total = 0;
+  b.forEach((t, i) => { const p = a[i]; if (!p) return; for (const k of Object.keys(t)) total += t[k] - p[k]; idle += t.idle - p.idle; });
+  return total ? round1(100 * (1 - idle / total)) : null;
+}
+async function memoryInfo() {
+  // Linux: "available" counts the file cache as free (os.freemem does not, so memory would always look full)
+  try {
+    const info = await fsp.readFile("/proc/meminfo", "utf8");
+    const kb = (k) => Number((info.match(new RegExp(`^${k}:\\s+(\\d+)`, "m")) || [])[1] || 0) * 1024;
+    if (kb("MemTotal") && kb("MemAvailable")) return { total: kb("MemTotal"), free: kb("MemAvailable"), swapTotal: kb("SwapTotal"), swapFree: kb("SwapFree") };
+  } catch { /* not Linux */ }
+  return { total: os.totalmem(), free: os.freemem(), swapTotal: 0, swapFree: 0 };
+}
+async function diskInfo(dir) {
+  try { const f = await fsp.statfs(dir); return { total: f.blocks * f.bsize, free: f.bavail * f.bsize }; } catch { return null; }
+}
+router.get("/server", requireAdminPerm("hosting"), ah(async (req, res) => {
+  const [cpu, mem, rootDisk, backupDisk] = await Promise.all([cpuPercent(), memoryInfo(), diskInfo(process.platform === "win32" ? process.cwd().slice(0, 3) : "/"), diskInfo(BACKUP_DIR)]);
+  const t0 = Date.now();
+  const db = await checkDatabase();
+  const pingMs = Date.now() - t0;
+  let mysqlInfo;
+  try {
+    const [[v]] = await adminPool.query("SELECT VERSION() v");
+    const [st] = await adminPool.query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Uptime', 'Threads_connected', 'Threads_running', 'Max_used_connections', 'Questions', 'Slow_queries', 'Aborted_connects')");
+    const [[mc]] = await adminPool.query("SHOW VARIABLES LIKE 'max_connections'");
+    const g = Object.fromEntries(st.map((x) => [x.Variable_name, num(x.Value)]));
+    mysqlInfo = { version: v.v, uptimeSec: g.Uptime, connections: g.Threads_connected, running: g.Threads_running, maxUsed: g.Max_used_connections, maxConnections: num(mc?.Value),
+      queriesPerSec: g.Uptime ? round1(g.Questions / g.Uptime) : 0, slowQueries: g.Slow_queries, abortedConnects: g.Aborted_connects };
+  } catch (err) { mysqlInfo = { error: err.code || "failed" }; }
+  // sizes: the central database + every business database of its own
+  const [reg] = await pool.query("SELECT r.business_id, r.mode, r.db_name, b.name, b.status FROM database_registry r JOIN businesses b ON b.id = r.business_id");
+  const own = reg.filter((r) => r.mode === "dedicated" && r.db_name);
+  const names = [env.db.database, ...own.map((r) => r.db_name)];
+  const [sizes] = await adminPool.query(
+    "SELECT table_schema s, SUM(data_length + index_length) bytes FROM information_schema.tables WHERE table_schema IN (?) GROUP BY table_schema", [names]);
+  const sizeOf = Object.fromEntries(sizes.map((x) => [x.s, num(x.bytes)]));
+  const businessDbs = own.map((r) => ({ businessId: r.business_id, business: r.name, status: r.status, database: r.db_name, bytes: sizeOf[r.db_name] || 0 })).sort((a, b) => b.bytes - a.bytes);
+  const [[bk]] = await pool.query(
+    `SELECT (SELECT MAX(created_at) FROM backups WHERE status = 'done') lastAt, (SELECT MAX(created_at) FROM backups WHERE status = 'failed') lastFailedAt,
+            (SELECT COUNT(*) FROM backups WHERE status = 'done' AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)) week,
+            (SELECT COALESCE(SUM(size_bytes), 0) FROM backups WHERE status = 'done') bytes`);
+  const [byStatus] = await pool.query("SELECT status, COUNT(*) n FROM businesses GROUP BY status");
+  const mu = process.memoryUsage();
+  res.json({
+    at: new Date().toISOString(),
+    machine: { hostname: os.hostname(), os: `${os.type()} ${os.release()}`, arch: os.arch(), cpuModel: os.cpus()[0]?.model?.trim() || "", cores: os.cpus().length,
+      cpuPercent: cpu, load: os.loadavg().map(round1), uptimeSec: Math.round(os.uptime()), memory: mem, disk: rootDisk, backupDisk },
+    app: { node: process.version, env: env.isProd ? "production" : "development", pid: process.pid, uptimeSec: Math.round(process.uptime()),
+      memory: { rss: mu.rss, heapUsed: mu.heapUsed, heapTotal: mu.heapTotal } },
+    database: { connected: db.ok, pingMs, mysql: mysqlInfo, central: { name: env.db.database, bytes: sizeOf[env.db.database] || 0, sharedBusinesses: reg.filter((r) => r.mode === "shared").length },
+      own: { count: own.length, bytes: businessDbs.reduce((a, x) => a + x.bytes, 0), largest: businessDbs.slice(0, 8) } },
+    backups: { lastAt: bk.lastAt, lastFailedAt: bk.lastFailedAt, lastWeek: num(bk.week), bytes: num(bk.bytes) },
+    businesses: Object.fromEntries(byStatus.map((x) => [x.status, num(x.n)])),
+    traffic: trafficReport()
+  });
+}));
 
 /* GET /api/admin/overview — platform totals and health */
 router.get("/overview", ah(async (req, res) => {

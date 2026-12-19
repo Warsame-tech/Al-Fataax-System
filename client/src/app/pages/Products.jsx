@@ -16,7 +16,6 @@ import { useCatalog, asOptions } from "../catalog.js";
 import { ProductLists, VariantMatrix } from "../Catalog.jsx";
 import SearchSelect from "../SearchSelect.jsx";
 import { usePurities, metalName, useWeight } from "../Jewelry.jsx";
-import { BatchFields } from "./Stock.jsx";
 import { DeviceEntry } from "../Devices.jsx";
 import { RollEntry, rollsPayload } from "../Fabric.jsx";
 
@@ -447,10 +446,8 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
   /* opening stock, entered with a new product (saved together with it); its fields follow the product: quantity,
      batch & expiry, serial / IMEI numbers, or fabric rolls. Menu items and extras have no stock. */
   const canOpen = isNew && can("stock.add");
-  const [op, setOp] = useState({ locationId: "", qty: "", batchNo: "", expiryDate: "", devices: [], rolls: { unit: "meter", rolls: [] } });
+  const [op, setOp] = useState({ qty: "", devices: [], rolls: { unit: "meter", rolls: [] } });
   const setOpQty = (e) => { const v = e.target.value; setOp((x) => ({ ...x, qty: v })); };
-  const locs = useApi(canOpen ? "/api/stock/locations" : null);
-  const activeLocs = (locs.data?.locations || []).filter((l) => l.isActive);
   const noStock = Boolean(profile.itemKinds) && ["menu", "modifier"].includes(f.itemKind);
   const serialTracked = ["serial", "imei", "serial_imei"].includes(f.tracking);
   const rollOpening = f.tracking === "roll";
@@ -476,10 +473,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
   const shown = preview || (!removeImage && product.imagePath ? fileUrl(product.imagePath) : null);
   const unitList = uniqList([...((profile.electronics && typeOf(f.productType)?.units) || profile.units || UNITS), ...cat.units]);
   const units = unitList.includes(f.unit) || !f.unit ? unitList : [f.unit, ...unitList];
-  /* packaging (cosmetics): one of the business units other than the product's own, e.g. carton of 12 bottles */
-  const packUnits = (label) => { const list = unitList.filter((u) => u !== f.unit); return !label || list.includes(label) ? list : [label, ...list]; };
   const fullName = [f.name, ...profile.variants.map((v) => f[v])].filter((v) => v && String(v).trim()).join(" ");
-  const setBarcode = (i, k, v) => setBarcodes((list) => list.map((b, j) => (j === i ? { ...b, [k]: v } : b)));
 
   /* barcode check (scanner, camera or typed + Enter / leaving the field) */
   const checkBarcode = async (code) => {
@@ -507,8 +501,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
     if (profile.packaging) fd.append("packaging", JSON.stringify(pack.filter((l) => String(l.name).trim()).map((l) => ({ ...l, price: l.sell && l.price !== "" ? l.price : null }))));
     if (isNew && f.variantOf) fd.append("variantOf", String(f.variantOf));
     if (canOpen && !noStock && (rollOpening ? op.rolls.rolls.length > 0 : Number(op.qty) > 0)) {
-      fd.append("opening", JSON.stringify({ locationId: op.locationId || null, qty: op.qty,
-        ...((profile.batches || f.trackBatches) && !rollOpening ? { batchNo: op.batchNo, expiryDate: op.expiryDate } : {}),
+      fd.append("opening", JSON.stringify({ qty: op.qty,
         ...(serialTracked ? { devices: op.devices } : {}), ...(rollOpening ? { rolls: rollsPayload(op.rolls), lengthUnit: op.rolls.unit } : {}) }));
     }
     if (image) fd.append("image", image);
@@ -672,7 +665,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             </Field>
           </>
         )}
-        <p className="ff__hint ff--full">{f.name && fullName !== f.name ? fill(t("ui.products.showsAs"), { name: fullName }) : t(profile.electronics ? "ui.products.variantHintElec" : profile.fashion ? "ui.products.variantHintFashion" : profile.variants.length > 1 ? "ui.products.variantHint" : "ui.products.sizeHint")}</p>
+        {f.name && fullName !== f.name && <p className="ff__hint ff--full">{fill(t("ui.products.showsAs"), { name: fullName })}</p>}
 
         {profile.jewelry && (
           <>
@@ -804,31 +797,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
           </select>
         </Field>
 
-        {profile.extraBarcodes && (
-          <div className="ff ff--full pack-codes">
-            <span className="ff__label">{t("ui.products.packBarcodes")}</span>
-            <small className="ff__hint">{t("ui.products.packBarcodesHint")}</small>
-            {barcodes.map((b, i) => (
-              <div key={i} className="pack-codes__row">
-                <input className={"input" + (err[`barcodes.${i}.barcode`] ? " has-error" : "")} value={b.barcode} onChange={(e) => setBarcode(i, "barcode", e.target.value)}
-                  placeholder={t("ui.products.barcode")} aria-label={t("ui.products.barcode")} />
-                {profile.units
-                  ? <select className="input" value={b.label} onChange={(e) => setBarcode(i, "label", e.target.value)} aria-label={t("ui.products.packLabel")}>
-                      <option value="">{t("ui.products.packLabel")}…</option>
-                      {packUnits(b.label).map((u) => <option key={u} value={u}>{unitName(t, u)}</option>)}
-                    </select>
-                  : <input className="input" value={b.label} onChange={(e) => setBarcode(i, "label", e.target.value)} placeholder={t("ui.products.packLabelPh")} aria-label={t("ui.products.packLabel")} />}
-                <input className={"input" + (err[`barcodes.${i}.qty`] ? " has-error" : "")} type="number" min="0" step="any" value={b.qty} onChange={(e) => setBarcode(i, "qty", e.target.value)} placeholder={t("ui.products.packQty")}
-                  aria-label={t("ui.products.packQty")} title={t("ui.products.packQty")} />
-                <button type="button" className="icon-btn" onClick={() => setBarcodes((list) => list.filter((_, j) => j !== i))} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
-                {b.label && Number(b.qty) > 0 && <small className="ff__hint pack-codes__means">{fill(t("ui.products.packMeans"), { pack: unitName(t, b.label), qty: qty(b.qty), unit: unitName(t, f.unit) })}</small>}
-                {err[`barcodes.${i}.barcode`] && <span className="ff__error">{fill(t("ui.errors.barcodeTaken"), { product: usedBy || f.name })}</span>}
-                {err[`barcodes.${i}.qty`] && <span className="ff__error">{t("ui.errors.invalidAmount")}</span>}
-              </div>
-            ))}
-            <div><button type="button" className="btn btn--outline btn--sm" onClick={() => setBarcodes((list) => [...list, { barcode: "", label: "", qty: 1 }])}><Icon name="plus" /><span>{t("ui.products.addPackBarcode")}</span></button></div>
-          </div>
-        )}
+        {/* packaging barcodes are no longer edited here; codes already saved are kept (loaded and sent back unchanged) */}
 
         {!isNew && (profile.variants.length > 1 || profile.variantGroups) && (
           <div className="ff ff--full variant-list">
@@ -847,31 +816,17 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
 
         <datalist id="brand-options">{(options.data?.brands || []).map((b) => <option key={b.id} value={b.name} />)}</datalist>
         <datalist id="category-options">{(options.data?.categories || []).map((c) => <option key={c.id} value={c.name} />)}</datalist>
-        {isNew && (canOpen && !noStock ? (
-          <>
-            <p className="form-sub ff--full"><Icon name="package" /> {t("ui.products.openingTitle")}</p>
-            <p className="field-note ff--full">{t("ui.products.openingHint")}</p>
-            {activeLocs.length > 1 && (
-              <Field label={t("ui.stock.location")} error={err.locationId}>
-                <select className="input" value={op.locationId || activeLocs.find((l) => l.isDefault)?.id || ""} onChange={(e) => { const v = e.target.value; setOp((x) => ({ ...x, locationId: v })); }}>
-                  {activeLocs.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? ` · ${t("ui.stock.default")}` : ""}</option>)}
-                </select>
-              </Field>
-            )}
-            {!rollOpening && (
-              <Field label={fill(t("ui.products.openingQty"), { unit: unitFull(t, f.unit) })} error={err.openingQty} hint={f.uniqueItem ? t("ui.products.openingUnique") : undefined}>
-                <input className="input" type="number" min="0" max={f.uniqueItem ? 1 : undefined} step={serialTracked || f.uniqueItem ? 1 : "any"} inputMode="decimal" value={op.qty} onChange={setOpQty} placeholder="0" />
-              </Field>
-            )}
-            {!rollOpening && (profile.batches || f.trackBatches) && Number(op.qty) > 0 && <BatchFields value={op} onChange={(patch) => setOp((x) => ({ ...x, ...patch }))} />}
-            {serialTracked && Number.isInteger(Number(op.qty)) && Number(op.qty) > 0 && (
-              <div className="ff--full"><DeviceEntry tracking={f.tracking} qty={Number(op.qty)} value={op.devices} onChange={(devices) => setOp((x) => ({ ...x, devices }))} errors={err} /></div>
-            )}
-            {rollOpening && (
-              <div className="ff--full"><p className="field-note">{t("ui.products.openingRolls")}</p><RollEntry withCost value={op.rolls} onChange={(rolls) => setOp((x) => ({ ...x, rolls }))} errors={err} /></div>
-            )}
-          </>
-        ) : <p className="page-help ff--full"><Icon name="info" /> {t(noStock ? "ui.products.openingMenu" : "ui.products.stockSeparate")}</p>)}
+        {/* opening stock: one quantity box (serial / IMEI products then ask for each number, fabric rolls for each roll) */}
+        {canOpen && !noStock && (rollOpening ? (
+          <div className="ff ff--full"><span className="ff__label">{t("ui.products.openingTitle")}</span><RollEntry withCost value={op.rolls} onChange={(rolls) => setOp((x) => ({ ...x, rolls }))} errors={err} /></div>
+        ) : (<>
+          <Field label={t("ui.products.openingTitle")} error={err.openingQty}>
+            <input className="input" type="number" min="0" max={f.uniqueItem ? 1 : undefined} step={serialTracked || f.uniqueItem ? 1 : "any"} inputMode="decimal" value={op.qty} onChange={setOpQty} placeholder={t("ui.products.openingPh")} />
+          </Field>
+          {serialTracked && Number.isInteger(Number(op.qty)) && Number(op.qty) > 0 && (
+            <div className="ff--full"><DeviceEntry tracking={f.tracking} qty={Number(op.qty)} value={op.devices} onChange={(devices) => setOp((x) => ({ ...x, devices }))} errors={err} /></div>
+          )}
+        </>))}
         <FormError error={err.barcode || err.sku || Object.keys(err).some((k) => k.startsWith("barcodes.")) ? null : sub.formError} />
         <div className="form-actions ff--full sheet-actions">
           <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button>

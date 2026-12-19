@@ -53,6 +53,7 @@ import { tenantContext } from "./lib/tenancy.js";
 import { migrateAllBusinessDbs, recoverJobs } from "./lib/provisioning.js";
 import { startBackupJob } from "./lib/backups.js";
 import { SESSION_COOKIE } from "./middleware/auth.js";
+import { trackRequests } from "./lib/metrics.js";
 
 const app = express();
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -68,6 +69,7 @@ app.use("/api/contact", cors((req, cb) => {
 }));
 const appCors = cors({ origin: env.clientOrigin, credentials: true });
 app.use((req, res, next) => (req.path.startsWith("/api/contact") ? next() : appCors(req, res, next)));
+app.use(trackRequests);   // counts and times of API requests for the super admin's Server dashboard (memory only)
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
