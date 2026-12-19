@@ -107,6 +107,16 @@ select.input {
 .branch-switch select { max-width: 170px; border: 0; background: transparent; font: inherit; font-weight: 500; color: var(--navy); cursor: pointer; text-overflow: ellipsis; }
 .app-main { max-width: 1360px; margin-inline: auto; padding: clamp(18px, 3vw, 32px) clamp(16px, 3vw, 32px) 64px; }
 
+.app-user__text strong, .app-user__text small, .app-signout { white-space: nowrap; }
+/* tablets (landscape): the bar is crowded — name and "Sign out" text go, the icons stay */
+@media (max-width: 1180px) {
+  .app-user__text, .app-signout > span:not(.icon) { display: none; }
+  .app-signout { padding: 8px 10px; }
+}
+/* touch screens have no keyboard: hide the shortcut help button and the Ctrl K hint */
+@media (hover: none) and (pointer: coarse) {
+  .app-bar .quick-nav__help, .app-bar .quick-nav__search .kbd-combo { display: none; }
+}
 @media (max-width: 860px) {
   .app-user__text, .app-signout > span:not(.icon) { display: none; }
   .app-signout { padding: 8px 10px; }
