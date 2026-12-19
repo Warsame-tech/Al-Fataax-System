@@ -234,3 +234,9 @@ export async function cutsOf(conn, businessId, refType, refId) {
 }
 
 export { event as rollEvent };
+
+/* a product sold from rolls: its cost price follows the average cost of the rolls in stock */
+export async function refreshRollCost(conn, businessId, productId) {
+  const avg = await averageRollCost(conn, businessId, productId);
+  if (avg !== null) await conn.query("UPDATE products SET cost_price = ? WHERE id = ? AND business_id = ?", [avg, productId, businessId]);
+}

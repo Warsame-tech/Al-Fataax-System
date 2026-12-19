@@ -9,7 +9,8 @@ import { defaultLocationId, activeLocation } from "../lib/stock.js";
 import { productName } from "../lib/productName.js";
 import { readBatch } from "../lib/batches.js";
 import { isTracked, readNewDevices, addDevices, pickDevices, updateDevices } from "../lib/devices.js";
-import { isRoll, readNewRolls, addRolls, sumMeters, lockRoll, rollEvent, rollValues, averageRollCost, cutOffPiece, toMeters } from "../lib/rolls.js";
+import { isRoll, readNewRolls, addRolls, sumMeters, lockRoll, rollEvent, rollValues, averageRollCost, cutOffPiece, toMeters, refreshRollCost } from "../lib/rolls.js";
+import { recordOpening } from "../lib/opening.js";
 
 /*
  * Stock Management (module "stock").
@@ -180,30 +181,10 @@ router.get("/product/:id", canSee, ah(async (req, res) => {
 router.post("/opening", requirePerm("stock.add"), ah(async (req, res) => {
   const b = req.body || {};
   const bid = req.business.id;
-  let qty = quantity(b.qty);
-  const e = {};
-  if (!id(b.productId)) e.productId = "required";
-  if (Number.isNaN(qty) && !Array.isArray(b.rolls)) e.qty = "invalidAmount";
-  if (Object.keys(e).length) throw badRequest(e);
+  if (!id(b.productId)) throw badRequest({ productId: "required" });
   const result = await withTx(async (conn) => {
-    const loc = await activeLocation(conn, bid, id(b.locationId));
-    if (!loc) throw badRequest({ locationId: "required" });
     const products = await lockProducts(conn, bid, [id(b.productId)]);
-    const product = products.get(id(b.productId));
-    const rolls = isRoll(product) ? readNewRolls(product, b.rolls, b.lengthUnit, "rolls") : null;
-    if (rolls) qty = sumMeters(rolls, "verified");
-    const [[dup]] = await conn.query(
-      `SELECT m.id FROM stock_movements m WHERE m.business_id = ? AND m.product_id = ? AND m.location_id = ? AND m.type = 'opening'
-          AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.reversal_of = m.id) LIMIT 1`, [bid, product.id, loc.id]);
-    if (dup) throw conflict("openingExists", { product: productName(product), location: loc.name });
-    const devices = isTracked(product) ? readNewDevices(product, b.devices, qty, "devices") : null;
-    const m = await moveStock(conn, { businessId: bid, userId: req.user.id, product, qtyChange: qty, type: "opening", refType: "stock",
-      locationId: loc.id, reason: "opening", reference: optText(b.reference, 80), note: optText(b.notes, 255), batches: readBatch(b, qty), devices: true });
-    if (devices) await addDevices(conn, { businessId: bid, product, locationId: loc.id, devices, cost: num(product.cost_price), userId: req.user.id, event: "opening", refType: "stock", refId: m.id });
-    if (rolls) await addRolls(conn, { businessId: bid, product, locationId: loc.id, rolls, costPerMeter: num(product.cost_price), userId: req.user.id, source: "opening", refType: "stock", refId: m.id });
-    if (rolls) await refreshRollCost(conn, bid, product.id);
-    await audit(conn, { businessId: bid, userId: req.user.id, action: "stock.opening", entity: "product", entityId: product.id, meta: { location: loc.name, qty }, ip: req.ip });
-    return m;
+    return recordOpening(conn, { businessId: bid, userId: req.user.id, ip: req.ip, product: products.get(id(b.productId)), b });
   });
   res.status(201).json(result);
 }));
@@ -453,10 +434,6 @@ router.get("/low", requirePerm("stock.view"), ah(async (req, res) => {
 }));
 
 /* rolls: the product cost = average cost of its rolls on hand (each roll keeps its own) */
-async function refreshRollCost(conn, businessId, productId) {
-  const avg = await averageRollCost(conn, businessId, productId);
-  if (avg !== null) await conn.query("UPDATE products SET cost_price = ? WHERE id = ? AND business_id = ?", [avg, productId, businessId]);
-}
 
 /* ===================== Valuation (cost and retail value of stock on hand) ===================== */
 router.get("/valuation", requirePerm("stock.view"), ah(async (req, res) => {

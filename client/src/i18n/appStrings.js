@@ -748,6 +748,9 @@ const en = {
     barcodeExistsHelp: "No new product is created. Open the existing one or add stock to it.",
     lowStockAlert: "Low Stock Alert Level", lowStockAlertHint: "Alert when stock reaches or falls below this number.",
     stockSeparate: "Stock is entered separately: after saving, use Stock → Opening stock or Add stock.",
+    openingTitle: "Opening stock", openingQty: "Quantity you have now ({unit})", openingRolls: "Rolls you have now",
+    openingHint: "Optional — leave empty if you have none yet. You can also add it later in Stock → Opening stock.",
+    openingUnique: "A one-of-a-kind piece: 1 or nothing.", openingMenu: "Menu items and extras have no stock — they use their ingredients.",
     units: { pcs: "pcs", bottle: "bottle", box: "box", pack: "pack", carton: "carton", kg: "kg", g: "g", liter: "liter", ml: "ml", meter: "meter", yard: "yard", roll: "roll", pair: "pair", dozen: "dozen", tube: "tube", tablet: "tablet", capsule: "capsule", sachet: "sachet", ampoule: "ampoule", vial: "vial", set: "set", spool: "spool" },
     image: "Product photo", imageChoose: "Choose photo", imageChange: "Change photo", imageRemove: "Remove photo", imageHint: "PNG, JPG or WEBP, up to 2 MB", empty: "No products yet. Add your first product to start selling.",
     moveTypes: { consumption: "Used by recipe", production: "Batch prepared", opening: "Opening stock", purchase: "Purchase", sale: "POS sale", invoice: "Invoice", adjustment: "Adjustment", return_in: "Returned in", return_out: "Returned out", purchase_return: "Purchase cancelled" }
@@ -1735,6 +1738,9 @@ const so = {
     barcodeExistsHelp: "Alaab cusub lama samaynayo. Fur tan jirta ama kayd ku dar.",
     lowStockAlert: "Heerka Digniinta Kayd Yar", lowStockAlertHint: "Digniin marka kaydku gaadho ama ka hooseeyo tiradan.",
     stockSeparate: "Kaydka si gaar ah ayaa loo geliyaa: kaydinta kadib, isticmaal Kaydka → Kayd furitaan ama Ku dar kayd.",
+    openingTitle: "Kaydka furitaanka", openingQty: "Tirada aad hadda haysato ({unit})", openingRolls: "Duubabka aad hadda haysato",
+    openingHint: "Ikhtiyaari — ka tag madhan haddii aadan weli haysan. Waxaad sidoo kale ku dari kartaa mar dambe Kaydka → Kayd furitaan.",
+    openingUnique: "Shay keli ah: 1 ama waxba.", openingMenu: "Cuntooyinka menu-ga iyo waxyaabaha lagu daro kayd ma leh — waxay isticmaalaan walxahooda.",
     units: { pcs: "xabbo", bottle: "dhalo", box: "sanduuq", pack: "baakad", carton: "kartoon", kg: "kg", g: "g", liter: "litir", ml: "ml", meter: "mitir", yard: "yaard", roll: "duub", pair: "lammaane", dozen: "dersin", tube: "tuubo", tablet: "kiniin", capsule: "kaabsal", sachet: "kiish", ampoule: "ampuul", vial: "dhalo irbad", set: "set", spool: "kabbad" },
     image: "Sawirka alaabta", imageChoose: "Dooro sawir", imageChange: "Beddel sawirka", imageRemove: "Ka saar sawirka", imageHint: "PNG, JPG ama WEBP, ilaa 2 MB", empty: "Weli alaab ma jirto. Ku dar alaabtaada ugu horreysa si aad u bilowdo iibka.",
     moveTypes: { consumption: "Cunto-karin ayaa isticmaashay", production: "Dufcad la diyaariyay", opening: "Kaydka bilowga", purchase: "Iibsi", sale: "Iib POS", invoice: "Qaansheeg", adjustment: "Hagaajin", return_in: "La soo celiyay", return_out: "La celiyay", purchase_return: "Iibsi la joojiyay" }

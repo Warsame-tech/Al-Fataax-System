@@ -739,6 +739,10 @@
 /* ---------- phone fixes: forms in sheets, staff list as cards ---------- */
 /* Save / Cancel stay visible at the bottom of long forms */
 .modal .sheet-actions { position: sticky; bottom: -16px; z-index: 2; margin: 0 -18px -16px; padding: 12px 18px; background: #fff; border-top: 1px solid #eef0f6; }
+/* browsers differ on a negative sticky offset (Safari / iPad cut the buttons): with no bottom padding the bar sits exactly on the edge */
+.modal__body:has(> form .sheet-actions, > .form-grid .sheet-actions, > div .sheet-actions) { padding-bottom: 0; }
+.modal__body:has(> form .sheet-actions, > .form-grid .sheet-actions, > div .sheet-actions) .sheet-actions { bottom: 0; margin-bottom: 0; }
+.field-note { margin: -4px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.4; }
 @media (max-width: 760px) {
   /* 100dvh = the visible screen height on phones (address bar excluded) */
   .modal__box, .modal__box--wide { max-height: calc(100dvh - 8px); }

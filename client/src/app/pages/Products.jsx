@@ -16,6 +16,9 @@ import { useCatalog, asOptions } from "../catalog.js";
 import { ProductLists, VariantMatrix } from "../Catalog.jsx";
 import SearchSelect from "../SearchSelect.jsx";
 import { usePurities, metalName, useWeight } from "../Jewelry.jsx";
+import { BatchFields } from "./Stock.jsx";
+import { DeviceEntry } from "../Devices.jsx";
+import { RollEntry, rollsPayload } from "../Fabric.jsx";
 
 /*
  * Product master data only — stock quantities are entered in the Stock module (opening stock, add stock).
@@ -441,6 +444,16 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
   useEffect(() => { if (details.data) setBarcodes(details.data.barcodes); }, [details.data]);
   const sub = useSubmit();
   const draft = useDraft("product");
+  /* opening stock, entered with a new product (saved together with it); its fields follow the product: quantity,
+     batch & expiry, serial / IMEI numbers, or fabric rolls. Menu items and extras have no stock. */
+  const canOpen = isNew && can("stock.add");
+  const [op, setOp] = useState({ locationId: "", qty: "", batchNo: "", expiryDate: "", devices: [], rolls: { unit: "meter", rolls: [] } });
+  const setOpQty = (e) => { const v = e.target.value; setOp((x) => ({ ...x, qty: v })); };
+  const locs = useApi(canOpen ? "/api/stock/locations" : null);
+  const activeLocs = (locs.data?.locations || []).filter((l) => l.isActive);
+  const noStock = Boolean(profile.itemKinds) && ["menu", "modifier"].includes(f.itemKind);
+  const serialTracked = ["serial", "imei", "serial_imei"].includes(f.tracking);
+  const rollOpening = f.tracking === "roll";
   /* fabric: unit "Roll" = sold from rolls; the roll section is priced per yard (saved per meter: 1 yd = 0.9144 m) */
   const fabricRoll = profile.fabric && f.tracking === "roll";
   const rollLocked = profile.fabric && !isNew && Number(product.stock) !== 0;   // sold from rolls or not can change only with no stock
@@ -493,6 +506,11 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
     if (profile.electronics) fd.append("specs", JSON.stringify(Object.fromEntries(Object.entries(specs).filter(([k, v]) => specFields.includes(k) && String(v).trim()))));
     if (profile.packaging) fd.append("packaging", JSON.stringify(pack.filter((l) => String(l.name).trim()).map((l) => ({ ...l, price: l.sell && l.price !== "" ? l.price : null }))));
     if (isNew && f.variantOf) fd.append("variantOf", String(f.variantOf));
+    if (canOpen && !noStock && (rollOpening ? op.rolls.rolls.length > 0 : Number(op.qty) > 0)) {
+      fd.append("opening", JSON.stringify({ locationId: op.locationId || null, qty: op.qty,
+        ...((profile.batches || f.trackBatches) && !rollOpening ? { batchNo: op.batchNo, expiryDate: op.expiryDate } : {}),
+        ...(serialTracked ? { devices: op.devices } : {}), ...(rollOpening ? { rolls: rollsPayload(op.rolls), lengthUnit: op.rolls.unit } : {}) }));
+    }
     if (image) fd.append("image", image);
     if (removeImage) fd.append("removeImage", "true");
     const ok = await sub.run(() => apiRequest(isNew ? "/api/products" : `/api/products/${product.id}`, { method: isNew ? "POST" : "PUT", body: fd }));
@@ -829,7 +847,31 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
 
         <datalist id="brand-options">{(options.data?.brands || []).map((b) => <option key={b.id} value={b.name} />)}</datalist>
         <datalist id="category-options">{(options.data?.categories || []).map((c) => <option key={c.id} value={c.name} />)}</datalist>
-        {isNew && <p className="page-help ff--full"><Icon name="info" /> {t("ui.products.stockSeparate")}</p>}
+        {isNew && (canOpen && !noStock ? (
+          <>
+            <p className="form-sub ff--full"><Icon name="package" /> {t("ui.products.openingTitle")}</p>
+            <p className="field-note ff--full">{t("ui.products.openingHint")}</p>
+            {activeLocs.length > 1 && (
+              <Field label={t("ui.stock.location")} error={err.locationId}>
+                <select className="input" value={op.locationId || activeLocs.find((l) => l.isDefault)?.id || ""} onChange={(e) => { const v = e.target.value; setOp((x) => ({ ...x, locationId: v })); }}>
+                  {activeLocs.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? ` · ${t("ui.stock.default")}` : ""}</option>)}
+                </select>
+              </Field>
+            )}
+            {!rollOpening && (
+              <Field label={fill(t("ui.products.openingQty"), { unit: unitFull(t, f.unit) })} error={err.openingQty} hint={f.uniqueItem ? t("ui.products.openingUnique") : undefined}>
+                <input className="input" type="number" min="0" max={f.uniqueItem ? 1 : undefined} step={serialTracked || f.uniqueItem ? 1 : "any"} inputMode="decimal" value={op.qty} onChange={setOpQty} placeholder="0" />
+              </Field>
+            )}
+            {!rollOpening && (profile.batches || f.trackBatches) && Number(op.qty) > 0 && <BatchFields value={op} onChange={(patch) => setOp((x) => ({ ...x, ...patch }))} />}
+            {serialTracked && Number.isInteger(Number(op.qty)) && Number(op.qty) > 0 && (
+              <div className="ff--full"><DeviceEntry tracking={f.tracking} qty={Number(op.qty)} value={op.devices} onChange={(devices) => setOp((x) => ({ ...x, devices }))} errors={err} /></div>
+            )}
+            {rollOpening && (
+              <div className="ff--full"><p className="field-note">{t("ui.products.openingRolls")}</p><RollEntry withCost value={op.rolls} onChange={(rolls) => setOp((x) => ({ ...x, rolls }))} errors={err} /></div>
+            )}
+          </>
+        ) : <p className="page-help ff--full"><Icon name="info" /> {t(noStock ? "ui.products.openingMenu" : "ui.products.stockSeparate")}</p>)}
         <FormError error={err.barcode || err.sku || Object.keys(err).some((k) => k.startsWith("barcodes.")) ? null : sub.formError} />
         <div className="form-actions ff--full sheet-actions">
           <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button>

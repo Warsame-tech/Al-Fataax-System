@@ -3,7 +3,8 @@ import { pool } from "../config/db.js";
 import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
 import { ah, text, optText, id, money, withTx, ensureOwned, badRequest, num, HttpError } from "../lib/http.js";
-import { moveStock } from "../lib/ledger.js";
+import { moveStock, lockProducts } from "../lib/ledger.js";
+import { recordOpening } from "../lib/opening.js";
 import { imageUpload, saveImage, removeImage } from "../lib/files.js";
 import { defaultLocationId } from "../lib/stock.js";
 import { productName, productNameSql } from "../lib/productName.js";
@@ -481,6 +482,20 @@ function changesOf(old, d) {
   return out;
 }
 
+/* Opening stock sent with a new product: "opening" = JSON { locationId?, qty, batchNo?, expiryDate?, devices?, rolls?, lengthUnit? }
+ * (or the older plain "openingStock" quantity). null when there is nothing to record. */
+function readOpening(body, d) {
+  let o = null;
+  if (typeof body.opening === "string" && body.opening.trim()) {
+    try { o = JSON.parse(body.opening); } catch { throw badRequest({ openingQty: "invalidAmount" }); }
+  } else if (body.opening && typeof body.opening === "object") o = body.opening;
+  else if (d.openingStock > 0) o = { qty: d.openingStock };
+  if (!o || typeof o !== "object") return null;
+  const hasRolls = Array.isArray(o.rolls) && o.rolls.length > 0;
+  if (!hasRolls && (o.qty === "" || o.qty == null || Number(o.qty) === 0)) return null;
+  return o;
+}
+
 /* POST /api/products (multipart; barcodes = JSON [{ barcode, label, qty }]; variantOf = product this is a variant of) */
 router.post("/", requirePerm("products.edit"), imageUpload.single("image"), ah(async (req, res) => {
   const d = readProduct(req.body || {}, { creating: true });
@@ -489,6 +504,8 @@ router.post("/", requirePerm("products.edit"), imageUpload.single("image"), ah(a
   jewelryCost(d, req.business.profile);
   costRules(req.user, d, null, req.business.profile);
   const fabric = readFabric(req.body || {}, req.business.profile);
+  const opening = readOpening(req.body || {}, d);
+  if (opening && !can(req.user, "stock.add")) throw new HttpError(403, "forbidden");
   const image = await imageFrom(req);
   const bid = req.business.id;
   try {
@@ -515,10 +532,10 @@ router.post("/", requirePerm("products.edit"), imageUpload.single("image"), ah(a
       if (d.costPerGram !== undefined) await conn.query("UPDATE products SET cost_per_gram = ? WHERE id = ?", [d.costPerGram, r.insertId]);
       await saveFabric(conn, r.insertId, fabric);
       if (d.itemKind || d.station) await conn.query("UPDATE products SET item_kind = ?, station = ? WHERE id = ?", [d.itemKind || "goods", d.station ?? null, r.insertId]);
-      // A product can exist with zero stock. Opening stock is normally entered in Stock → Opening stock.
-      if (d.openingStock > 0 && d.tracking === "qty") {
-        const product = { id: r.insertId, name: d.name, stock_qty: 0, unit: d.unit, cost_price: d.costPrice, track_batches: d.trackBatches ? 1 : 0 };
-        await moveStock(conn, { businessId: bid, userId: req.user.id, product, qtyChange: d.openingStock, type: "opening", refType: "stock", reason: "opening", note: "Opening stock" });
+      // A product can exist with zero stock. Opening stock entered on the form is saved with it (same rules as Stock → Opening stock).
+      if (opening) {
+        const products = await lockProducts(conn, bid, [r.insertId]);
+        await recordOpening(conn, { businessId: bid, userId: req.user.id, ip: req.ip, product: products.get(r.insertId), b: opening, qtyField: "openingQty" });
       }
       await audit(conn, { businessId: bid, userId: req.user.id, action: "product.created", entity: "product", entityId: r.insertId,
         meta: { costPrice: d.costPrice, sellingPrice: d.sellingPrice, wholesalePrice: d.wholesalePrice, minPrice: d.minPrice, priceEdit: d.priceEdit, status: d.isActive ? "active" : "archived" }, ip: req.ip });
