@@ -183,6 +183,14 @@ Money & reports, then Report center (client/src/app/PdfReports.jsx). Two categor
 * **Access:** each report has a permission; cost and profit columns need costs.view; finance needs the accounting module (and Advanced mode for the books); branch-bound users stay in their branches.
 * **PDF:** client/src/app/reportPdf.js (jsPDF + jspdf-autotable) is one template for all reports: the logo, name and contacts, title, subject, period, generated date, summary figures, details, and tables whose headers repeat on every page, with totals; the footer has the business name and page x of y. Preview on screen, Download PDF, Print.
 
+## Product import (Products → Import & export)
+
+* **Template:** "Download Excel template" gives an .xlsx with one column per field of this business type's product form (the business's own words, e.g. Strength in a pharmacy), plus Opening stock and Photo. Required columns are orange; Unit, Status, Yes / No and other fixed choices are drop-downs; SKU and barcode are text (leading zeros kept). Sheets: Products, Instructions, Lists (categories).
+* **Import products** is a four-step window (client/src/app/ProductImport.jsx): File (the template or another system's .xlsx / .csv, and photos) → Columns (each column matched to a product field, guessed from the column names; the person checks it) → Check (every row tried, nothing saved) → Import (rows without problems saved; rows with problems are skipped and listed with the reason).
+* **Server:** server/src/routes/productImport.js, server/src/lib/productImport.js (fields per business type, template, column guessing, photo links), server/src/lib/xlsx.js (Excel read / write without a library). Every row goes through prepareProduct + insertProduct, the same code as the Add product form (routes/products.js), so the same rules apply (codes, prices, cost permission, opening stock with stock.add, serial / roll / menu rules). Rows run in one transaction, each in a savepoint; Check rolls everything back. Check and Import run in the background and the window follows their progress.
+* **Photos:** a picture in the Photo cell (or placed over the row), a photo file chosen in the window (matched by file name), or a web link. Links are downloaded by the server: http / https only, public addresses only (no local or private networks), 2 MB, PNG / JPG / WEBP, 10 s, 3 redirects.
+* The uploaded file is kept in memory for 30 minutes, for the user who sent it only. Up to 3,000 rows per file.
+
 ## Not done yet
 
 * Putting a business database on another MySQL server (the registry can hold host / port per business, but registering and

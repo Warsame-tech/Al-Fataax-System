@@ -4,7 +4,7 @@ import Icon from "../../components/Icon.jsx";
 import { useLanguage } from "../../i18n/LanguageContext.jsx";
 import { useAuth } from "../../auth/AuthContext.jsx";
 import { apiRequest, fileUrl } from "../../services/api.js";
-import { PageHeader, Tabs, useApi, usePerm, useSubmit, useMoney, Modal, Field, FormError, Money, EmptyState, Loading, SearchBox, downloadCsv, parseCsv, ActionMenu } from "../ui.jsx";
+import { PageHeader, Tabs, useApi, usePerm, useSubmit, useMoney, Modal, Field, FormError, Money, EmptyState, Loading, SearchBox, downloadCsv, ActionMenu } from "../ui.jsx";
 import { fill, qty, date } from "../format.js";
 import CameraScanner from "../CameraScanner.jsx";
 import { FoundCard } from "../ProductPicker.jsx";
@@ -18,6 +18,7 @@ import SearchSelect from "../SearchSelect.jsx";
 import { usePurities, metalName, useWeight } from "../Jewelry.jsx";
 import { DeviceEntry } from "../Devices.jsx";
 import { RollEntry, rollsPayload } from "../Fabric.jsx";
+import ProductImport, { downloadTemplate, useFieldLabels } from "../ProductImport.jsx";
 
 /*
  * Product master data only — stock quantities are entered in the Stock module (opening stock, add stock).
@@ -142,6 +143,7 @@ export default function Products() {
   const [editing, setEditing] = useState(null);   // product, EMPTY or a variant template
   const [history, setHistory] = useState(null);
   const [importing, setImporting] = useState(false);
+  const fieldLabels = useFieldLabels();
   const [settings, setSettings] = useState(false);
   const [notice, setNotice] = useState(null);
   const [filtersOpen, setFiltersOpen] = useState(false);   // phones: the drop-down filters hide behind one button
@@ -183,8 +185,8 @@ export default function Products() {
           ]} />
           {/* bring products in / take them out */}
           <ActionMenu label={t("ui.groups.importExport")} icon="upload" items={[
-            can("products.edit") && { label: t("ui.bulk.open"), icon: "layers", to: "/app/products/bulk" },
             can("products.edit") && { label: t("ui.products.import"), icon: "upload", onClick: () => setImporting(true) },
+            can("products.edit") && { label: t("ui.imp.template"), icon: "download", onClick: () => downloadTemplate(lang, fieldLabels).catch(() => {}) },
             { label: t("ui.common.exportCsv"), icon: "download", onClick: exportCsv }
           ]} />
           {can("products.edit") && <button type="button" className="btn btn--primary" onClick={() => setEditing(EMPTY)}><Icon name="plus" /><span>{t("ui.products.add")}</span></button>}
@@ -357,7 +359,7 @@ export default function Products() {
       {editing && <ProductForm key={editing.id || `new-${editing.variantOf || ""}`} product={editing} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); list.reload(); options.reload(); }} onOpen={(p) => setEditing(p)} />}
       {history && <HistoryModal product={history} lang={lang} onClose={() => setHistory(null)} />}
-      {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); options.reload(); }} />}
+      {importing && <ProductImport onClose={() => setImporting(false)} onDone={() => { list.reload(); options.reload(); }} />}
       {settings && <ProductSettings onClose={() => setSettings(false)} />}
       {specSettings && <SpecFieldsSettings onClose={() => setSpecSettings(false)} />}
       {lists && <ProductLists onClose={() => { setLists(false); options.reload(); }} />}
@@ -1048,55 +1050,6 @@ function HistoryModal({ product, lang, onClose }) {
           </table>
         </div>
       ))}
-    </Modal>
-  );
-}
-
-function ImportModal({ onClose, onDone }) {
-  const { t } = useLanguage();
-  const [rows, setRows] = useState(null);
-  const [result, setResult] = useState(null);
-  const [rowErrors, setRowErrors] = useState([]);
-  const sub = useSubmit();
-  const fileRef = useRef(null);
-  const read = async (file) => {
-    const parsed = parseCsv(await file.text());
-    const [head, ...body] = parsed;
-    const keys = head.map((h) => h.trim());
-    setRows(body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? "").trim()]))));
-    setRowErrors([]); setResult(null);
-  };
-  const preview = useMemo(() => (rows || []).slice(0, 5), [rows]);
-  const send = async () => {
-    const ok = await sub.run(async () => {
-      try { return await apiRequest("/api/products/import", { method: "POST", body: { rows } }); }
-      catch (err) { if (err.data?.rows) setRowErrors(err.data.rows); throw err; }
-    });
-    if (ok) { setResult(ok.created); setTimeout(onDone, 1200); }
-  };
-  return (
-    <Modal title={t("ui.products.import")} onClose={onClose} wide>
-      <div className="form-grid">
-        <p className="modal__help">{t("ui.products.importHelp")}</p>
-        <div>
-          <button type="button" className="btn btn--outline" onClick={() => fileRef.current?.click()}><Icon name="upload" /><span>CSV</span></button>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && read(e.target.files[0])} />
-          {rows && <span className="muted"> · {rows.length} rows</span>}
-        </div>
-        {preview.length > 0 && (
-          <div className="table-wrap"><table className="table table--compact">
-            <thead><tr>{Object.keys(preview[0]).map((k) => <th key={k}>{k}</th>)}</tr></thead>
-            <tbody>{preview.map((r, i) => <tr key={i}>{Object.values(r).map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody>
-          </table></div>
-        )}
-        {rowErrors.length > 0 && <ul className="error-list">{rowErrors.map((r) => <li key={r.row}>Row {r.row}: {Object.keys(r.errors || {}).join(", ")}</li>)}</ul>}
-        {result !== null && <p className="form-status form-status--success">{fill(t("ui.products.importDone"), { n: result })}</p>}
-        <FormError error={rowErrors.length ? { code: "importErrors" } : sub.formError} />
-        <div className="form-actions">
-          <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.close")}</button>
-          <button type="button" className="btn btn--primary" disabled={!rows?.length || sub.busy} onClick={send}>{t("ui.products.import")}</button>
-        </div>
-      </div>
     </Modal>
   );
 }

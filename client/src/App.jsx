@@ -8,14 +8,13 @@ import ModulePage from "./app/ModulePage.jsx";
 import InvoiceView from "./app/InvoiceView.jsx";
 import { InvoiceForm } from "./app/pages/Invoices.jsx";
 import Receipt from "./app/pages/Receipt.jsx";
-import BulkProducts from "./app/BulkProducts.jsx";
 import AdminApp from "./admin/AdminApp.jsx";
 import OnlineOrder, { OrderTracking } from "./pages/OnlineOrder.jsx";
 
 /*
  * Route map.
  *   Start:        /  -> /signin (the public website is a separate project: /faatix-website; businesses are registered by Faatix)
- *   Business app: /app (dashboard), /app/m/:id (modules), /app/invoices/:id, /app/products/bulk (bulk product registration)
+ *   Business app: /app (dashboard), /app/m/:id (modules), /app/invoices/:id (products are added in bulk with Products → Import & export → Import products)
  *   Online ordering (food businesses, no sign-in): /order/:code, /order/:code/track/:tracking
  * The API enforces authentication and tenant isolation on every request;
  * RequireAuth only handles navigation.
@@ -34,7 +33,7 @@ export default function App() {
         <Route path="m/:id" element={<ModulePage />} />
         <Route path="invoices/new" element={<InvoiceForm />} />
         <Route path="invoices/:id/edit" element={<InvoiceForm />} />
-        <Route path="products/bulk" element={<BulkProducts />} />
+        <Route path="products/bulk" element={<Navigate to="/app/m/products" replace />} />
         <Route path="invoices/preview" element={<InvoiceView preview />} />
         <Route path="sales/:id" element={<Receipt />} />
         <Route path="invoices/:id" element={<InvoiceView />} />

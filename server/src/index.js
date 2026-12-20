@@ -17,6 +17,7 @@ import contactRoutes from "./routes/contact.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import invoiceRoutes from "./routes/invoices.js";
 import productRoutes from "./routes/products.js";
+import productImportRoutes from "./routes/productImport.js";
 import salesRoutes from "./routes/sales.js";
 import purchaseRoutes from "./routes/purchases.js";
 import reportRoutes from "./routes/reports.js";
@@ -133,6 +134,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/invoices", invoiceRoutes);
+app.use("/api/product-import", productImportRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/sales", salesRoutes);
 app.use("/api/purchases", purchaseRoutes);
@@ -187,7 +189,8 @@ app.use((err, req, res, next) => {
     return res.status(500).json({ code: "serverError" });
   }
   if (err instanceof HttpError) return res.status(err.status).json({ code: err.code, errors: err.errors || undefined, ...(err.extra || {}) });
-  if (err?.code === "LIMIT_FILE_SIZE") return res.status(400).json({ code: "validation", errors: { [err.field || "logo"]: err.field === "image" ? "imageTooLarge" : "logoTooLarge" } });
+  if (err?.code === "LIMIT_FILE_SIZE") return res.status(400).json({ code: "validation", errors: { [err.field || "logo"]: { image: "imageTooLarge", photos: "imageTooLarge", file: "fileTooBig" }[err.field] || "logoTooLarge" } });
+  if (["LIMIT_FILE_COUNT", "LIMIT_UNEXPECTED_FILE"].includes(err?.code)) return res.status(400).json({ code: "validation", errors: { [err.field || "file"]: "tooManyFiles" } });
   if (err?.status === 404 || err?.statusCode === 404) return res.status(404).end();
   console.error(err);
   res.status(500).json({ code: "serverError" });

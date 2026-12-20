@@ -496,51 +496,66 @@ function readOpening(body, d) {
   return o;
 }
 
+/*
+ * A new product, the same rules wherever it comes from (the Add product form, the product import):
+ *   prepareProduct(ctx, body)               checks the fields (throws a 400 with the field errors) → prepared data
+ *   insertProduct(conn, ctx, prep, image)   codes check, insert, barcodes, fabric, food, opening stock, audit → id
+ * ctx = { business, user, ip }.
+ */
+export function prepareProduct(ctx, body) {
+  const profile = ctx.business.profile;
+  const d = readProduct(body || {}, { creating: true });
+  if (profile.batches) d.trackBatches = true;     // e.g. cosmetics: every product tracks batches & expiry
+  rollRules(d, profile);
+  jewelryCost(d, profile);
+  costRules(ctx.user, d, null, profile);
+  const fabric = readFabric(body || {}, profile);
+  const opening = readOpening(body || {}, d);
+  if (opening && !can(ctx.user, "stock.add")) throw new HttpError(403, "forbidden");
+  return { d, fabric, opening };
+}
+
+export async function insertProduct(conn, ctx, { d, fabric, opening }, image = null, auditMeta = {}) {
+  const bid = ctx.business.id;
+  await checkCodes(conn, ctx.business, d);
+  let group = null;
+  if (d.variantOf) { const parent = await ensureOwned(conn, "products", d.variantOf, bid); group = parent.variant_of || parent.id; }
+  const [r] = await conn.query(
+    `INSERT INTO products (business_id, category_id, brand_id, subcategory, name, generic_name, dosage_form, manufacturer, supplier_id, rx_required, storage_instructions,
+                           product_type, model_number, collection, season, metal, purity, gross_weight, stone_weight, pricing_mode, making_charge,
+                           making_type, extra_charge, unique_item, item_status, country_of_origin, notes, specs, tracking, min_price, warranty_months, warranty_provider, warranty_terms,
+                           size, shade, fragrance, formula, pack_size, variant_of, description,
+                           sku, barcode, image_path, unit, packaging, cost_price, selling_price, wholesale_price, min_stock, track_batches, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [bid, await categoryId(conn, bid, d.category), await brandId(conn, bid, d.brand), d.subcategory, d.name, d.genericName, d.dosageForm, d.manufacturer,
+      await supplierOf(conn, bid, d.supplierId), d.rxRequired ? 1 : 0, d.storageInstructions,
+      d.productType, d.modelNumber, d.collection, d.season, d.metal, d.purity, d.grossWeight, d.stoneWeight, d.pricingMode, d.makingCharge,
+      d.makingType, d.extraCharge, d.uniqueItem ? 1 : 0, d.itemStatus || "active", d.countryOfOrigin, d.notes, d.specs ?? null, d.tracking, d.minPrice, d.warrantyMonths, d.warrantyProvider, d.warrantyTerms,
+      d.size, d.shade, d.fragrance, d.formula, d.packSize,
+      group, d.description, d.sku, d.barcode, image, d.unit, d.packaging ?? null, d.costPrice, d.sellingPrice, d.wholesalePrice, d.minStock, d.trackBatches ? 1 : 0, d.isActive ? 1 : 0]
+  );
+  await saveBarcodes(conn, bid, r.insertId, d.barcodes || []);
+  await conn.query("UPDATE products SET price_edit = ? WHERE id = ?", [d.priceEdit, r.insertId]);
+  if (d.costPerGram !== undefined) await conn.query("UPDATE products SET cost_per_gram = ? WHERE id = ?", [d.costPerGram, r.insertId]);
+  await saveFabric(conn, r.insertId, fabric);
+  if (d.itemKind || d.station) await conn.query("UPDATE products SET item_kind = ?, station = ? WHERE id = ?", [d.itemKind || "goods", d.station ?? null, r.insertId]);
+  // A product can exist with zero stock. Opening stock entered on the form is saved with it (same rules as Stock → Opening stock).
+  if (opening) {
+    const products = await lockProducts(conn, bid, [r.insertId]);
+    await recordOpening(conn, { businessId: bid, userId: ctx.user.id, ip: ctx.ip, product: products.get(r.insertId), b: opening, qtyField: "openingQty" });
+  }
+  await audit(conn, { businessId: bid, userId: ctx.user.id, action: "product.created", entity: "product", entityId: r.insertId,
+    meta: { costPrice: d.costPrice, sellingPrice: d.sellingPrice, wholesalePrice: d.wholesalePrice, minPrice: d.minPrice, priceEdit: d.priceEdit, status: d.isActive ? "active" : "archived", ...auditMeta }, ip: ctx.ip });
+  return r.insertId;
+}
+
 /* POST /api/products (multipart; barcodes = JSON [{ barcode, label, qty }]; variantOf = product this is a variant of) */
 router.post("/", requirePerm("products.edit"), imageUpload.single("image"), ah(async (req, res) => {
-  const d = readProduct(req.body || {}, { creating: true });
-  if (req.business.profile.batches) d.trackBatches = true;     // e.g. cosmetics: every product tracks batches & expiry
-  rollRules(d, req.business.profile);
-  jewelryCost(d, req.business.profile);
-  costRules(req.user, d, null, req.business.profile);
-  const fabric = readFabric(req.body || {}, req.business.profile);
-  const opening = readOpening(req.body || {}, d);
-  if (opening && !can(req.user, "stock.add")) throw new HttpError(403, "forbidden");
+  const ctx = { business: req.business, user: req.user, ip: req.ip };
+  const prep = prepareProduct(ctx, req.body);
   const image = await imageFrom(req);
-  const bid = req.business.id;
   try {
-    const productId = await withTx(async (conn) => {
-      await checkCodes(conn, req.business, d);
-      let group = null;
-      if (d.variantOf) { const parent = await ensureOwned(conn, "products", d.variantOf, bid); group = parent.variant_of || parent.id; }
-      const [r] = await conn.query(
-        `INSERT INTO products (business_id, category_id, brand_id, subcategory, name, generic_name, dosage_form, manufacturer, supplier_id, rx_required, storage_instructions,
-                               product_type, model_number, collection, season, metal, purity, gross_weight, stone_weight, pricing_mode, making_charge,
-                               making_type, extra_charge, unique_item, item_status, country_of_origin, notes, specs, tracking, min_price, warranty_months, warranty_provider, warranty_terms,
-                               size, shade, fragrance, formula, pack_size, variant_of, description,
-                               sku, barcode, image_path, unit, packaging, cost_price, selling_price, wholesale_price, min_stock, track_batches, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [bid, await categoryId(conn, bid, d.category), await brandId(conn, bid, d.brand), d.subcategory, d.name, d.genericName, d.dosageForm, d.manufacturer,
-          await supplierOf(conn, bid, d.supplierId), d.rxRequired ? 1 : 0, d.storageInstructions,
-          d.productType, d.modelNumber, d.collection, d.season, d.metal, d.purity, d.grossWeight, d.stoneWeight, d.pricingMode, d.makingCharge,
-          d.makingType, d.extraCharge, d.uniqueItem ? 1 : 0, d.itemStatus || "active", d.countryOfOrigin, d.notes, d.specs ?? null, d.tracking, d.minPrice, d.warrantyMonths, d.warrantyProvider, d.warrantyTerms,
-          d.size, d.shade, d.fragrance, d.formula, d.packSize,
-          group, d.description, d.sku, d.barcode, image, d.unit, d.packaging ?? null, d.costPrice, d.sellingPrice, d.wholesalePrice, d.minStock, d.trackBatches ? 1 : 0, d.isActive ? 1 : 0]
-      );
-      await saveBarcodes(conn, bid, r.insertId, d.barcodes || []);
-      await conn.query("UPDATE products SET price_edit = ? WHERE id = ?", [d.priceEdit, r.insertId]);
-      if (d.costPerGram !== undefined) await conn.query("UPDATE products SET cost_per_gram = ? WHERE id = ?", [d.costPerGram, r.insertId]);
-      await saveFabric(conn, r.insertId, fabric);
-      if (d.itemKind || d.station) await conn.query("UPDATE products SET item_kind = ?, station = ? WHERE id = ?", [d.itemKind || "goods", d.station ?? null, r.insertId]);
-      // A product can exist with zero stock. Opening stock entered on the form is saved with it (same rules as Stock → Opening stock).
-      if (opening) {
-        const products = await lockProducts(conn, bid, [r.insertId]);
-        await recordOpening(conn, { businessId: bid, userId: req.user.id, ip: req.ip, product: products.get(r.insertId), b: opening, qtyField: "openingQty" });
-      }
-      await audit(conn, { businessId: bid, userId: req.user.id, action: "product.created", entity: "product", entityId: r.insertId,
-        meta: { costPrice: d.costPrice, sellingPrice: d.sellingPrice, wholesalePrice: d.wholesalePrice, minPrice: d.minPrice, priceEdit: d.priceEdit, status: d.isActive ? "active" : "archived" }, ip: req.ip });
-      return r.insertId;
-    });
+    const productId = await withTx((conn) => insertProduct(conn, ctx, prep, image));
     res.status(201).json({ id: productId });
   } catch (err) { removeImage(image); throw err; }
 }));

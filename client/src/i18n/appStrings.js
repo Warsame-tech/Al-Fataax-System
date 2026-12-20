@@ -61,6 +61,11 @@ const en = {
     pattern: "Please match the requested format.", date: "Please enter a valid date.", invalid: "Please check this value."
   },
   errors: {
+    importExpired: "The file was closed. Choose it again.", importNeeds: "Match a column to {field}.", importRunning: "This file is already being checked or imported.",
+    importDone: "This file has already been imported.", fileTooBig: "The file is too big (up to 30 MB).", fileUnreadable: "This file can't be read. Save it again as Excel (.xlsx) or CSV.",
+    fileType: "Old Excel files (.xls) can't be read. In Excel: File → Save As → Excel Workbook (.xlsx), or CSV.", fileEmpty: "No products were found in this file.",
+    tooManyRows: "Up to {max} products in one file. Split the file in two.", tooManyFiles: "Too many files at once.", fieldTwice: "A field can be matched to one column only.",
+    supplierNotFound: "No supplier with this name.",
     belowMinCut: "This is shorter than the shortest cut for this fabric.", rollReserved: "Part of this roll is held for an order. Release the hold first.",
     returnTooLong: "That is more than can come back from this line ({available} m).", notReserved: "Nothing is held on this roll.",
     belowReserved: "The measured length is less than what is held for orders.", notFabric: "Only fabric cut from a roll can be returned by length.",
@@ -414,6 +419,26 @@ const en = {
     alsoInHelp: "Tick other branches a staff member may switch to; they then work only in their branches (never all branches at once).",
     worksIn: "Works in", allBranches: "All branches", switch: "Branch"
   },
+  imp: {
+    title: "Import products", template: "Download Excel template",
+    step: { file: "File", match: "Columns", check: "Check", done: "Done" },
+    templateTitle: "1. Fill in the template", templateText: "An Excel file with a column for every field of your product form, and Photo. One product per row; orange columns are required.",
+    fileTitle: "2. Choose your file", fileText: "The filled template, or a file exported from another system (.xlsx or .csv). You will match its columns next.",
+    chooseFile: "Choose file", reading: "Reading…", choosePhotos: "Choose photos", photosChosen: "{n} photos", picturesFound: "{n} pictures in the file",
+    photoText: "Photo: a picture placed in the cell, a web link (https://…), or the file name of a photo you choose here.",
+    rows: "{n} rows", matchText: "Check which product field each column of your file goes to. Columns set to \"Don't import\" are left out.",
+    yourColumn: "Column in your file", example: "Example", field: "Product field", column: "column", skip: "Don't import",
+    needs: "Required: match a column to {fields}.", photosSkipped: "{n} photos were left out (not PNG / JPG / WEBP, or over 2 MB): {names}",
+    checkRows: "Check rows", checking: "Checking rows…", saving: "Saving products…", downloadingPhotos: "Downloading photos…",
+    ready: "ready to import", withProblems: "with problems (skipped)", fixText: "Rows with problems are skipped. Correct them in your file and import it again later, or import the ready rows now.",
+    importN: "Import {n} products", row: "Row", problem: "Problem", usedBy: "already used by", skipped: "Skipped", savedWithNote: "Saved",
+    doneText: "{n} products imported.", donePhotos: "{n} with a photo.", doneSkipped: "{n} rows were skipped. Correct them in your file and import only those rows again.",
+    warn: {
+      photo_notFound: "no photo named \"{value}\" was chosen (saved without a photo)", photo_badLink: "the photo link is not valid", photo_blockedAddress: "this photo link is not allowed",
+      photo_tooBig: "the photo is over 2 MB (saved without a photo)", photo_notImage: "the photo is not PNG, JPG or WEBP", photo_timeout: "the photo link did not answer",
+      photo_failed: "the photo could not be downloaded", supplierNotFound: "no supplier named \"{value}\" (saved without a supplier)"
+    }
+  },
   bulk: {
     title: "Bulk add products", open: "Bulk add",
     help: "Type or paste many products at once. Copy rows in Excel and paste them into any cell (a header row is matched by name). Check finds what to correct; Register saves every correct row.",
@@ -738,7 +763,7 @@ const en = {
     costPrice: "Cost price", sellingPrice: "Retail price", wholesalePrice: "Wholesale price", minStock: "Minimum stock", openingStock: "Opening stock",
     stock: "Stock", active: "Active", inactive: "Inactive", showInactive: "Show inactive", lowOnly: "Low stock only", adjust: "Adjust stock",
     adjustHelp: "Use a positive number to add stock and a negative number to remove it (for example −3 for damaged items).",
-    qtyChange: "Quantity change", history: "Stock history", import: "Import CSV",
+    qtyChange: "Quantity change", history: "Stock history", import: "Import products",
     importHelp: "CSV columns: name, size, sku, barcode, category, unit, costPrice, sellingPrice, wholesalePrice, minPrice, priceEdit (fixed / editable / permission), minStock, openingStock",
     importDone: "{n} products imported.",
     stockValue: "Stock value", totalProducts: "Total: {n} products", totalAllPages: "All filtered products, every page", lowStockShort: "Low stock alert", size: "Size", sizePh: "Size", sizeHint: "Shown after the name everywhere, e.g. DOP Shampoo 400ml.", showsAs: "Shows as: {name}", namePh: "Product name",
@@ -1067,6 +1092,11 @@ const so = {
     pattern: "Fadlan raac qaabka la rabo.", date: "Fadlan geli taariikh sax ah.", invalid: "Fadlan hubi qiimahan."
   },
   errors: {
+    importExpired: "Faylka waa la xiray. Mar kale dooro.", importNeeds: "Tiir ku xir {field}.", importRunning: "Faylkan hadda ayaa la hubinayaa ama la soo gelinayaa.",
+    importDone: "Faylkan horay ayaa loo soo geliyay.", fileTooBig: "Faylku aad buu u weyn yahay (ilaa 30 MB).", fileUnreadable: "Faylkan lama akhrin karo. Mar kale u kaydi Excel (.xlsx) ama CSV.",
+    fileType: "Faylasha Excel ee hore (.xls) lama akhrin karo. Excel-ka: File → Save As → Excel Workbook (.xlsx), ama CSV.", fileEmpty: "Faylkan laguma helin wax alaab ah.",
+    tooManyRows: "Ilaa {max} alaab hal fayl. Faylka u kala qaybi laba.", tooManyFiles: "Faylal aad u badan hal mar.", fieldTwice: "Meel kasta hal tiir oo keliya ayaa lagu xiri karaa.",
+    supplierNotFound: "Ma jiro alaab-qeybiye magacan leh.",
     belowMinCut: "Tani way ka gaaban tahay jarista ugu gaaban ee dharkan.", rollReserved: "Qayb duubkan ah ayaa dalab loo hayaa. Marka hore sii dayso haynta.",
     returnTooLong: "Taasi way ka badan tahay inta sadarkan ka soo noqon karta ({available} m).", notReserved: "Duubkan waxba looma hayo.",
     belowReserved: "Dhererka la cabiray wuu ka yar yahay inta dalabyada loo hayo.", notFabric: "Dharka duub laga jaray oo keliya ayaa dherer ahaan loo celin karaa.",
@@ -1420,6 +1450,26 @@ const so = {
     alsoInHelp: "Calaamadee laamo kale oo shaqaaluhu u gudbi karo; markaas waxay ka shaqeeyaan laamahooda oo keliya (marna dhammaan hal mar).",
     worksIn: "Wuxuu ka shaqeeyaa", allBranches: "Laamaha oo dhan", switch: "Laan"
   },
+  imp: {
+    title: "Soo geli alaab", template: "Soo dejiso template-ka Excel",
+    step: { file: "Fayl", match: "Tiirar", check: "Hubin", done: "Dhammaad" },
+    templateTitle: "1. Buuxi template-ka", templateText: "Fayl Excel ah oo tiir u leh meel kasta oo foomka alaabta ah, iyo Sawir. Alaab kasta hal saf; tiirarka oranjiga ah waa qasab.",
+    fileTitle: "2. Dooro faylkaaga", fileText: "Template-ka la buuxiyay, ama fayl laga soo saaray nidaam kale (.xlsx ama .csv). Marka xigta ayaad tiirarkiisa isku xiri doontaa.",
+    chooseFile: "Dooro fayl", reading: "Waa la akhrinayaa…", choosePhotos: "Dooro sawirro", photosChosen: "{n} sawir", picturesFound: "{n} sawir oo faylka ku jira",
+    photoText: "Sawir: sawir unugga dhexdiisa ah, link (https://…), ama magaca faylka sawir aad halkan ka dooranayso.",
+    rows: "{n} saf", matchText: "Hubi tiir kasta oo faylkaaga ah meesha alaabta uu aado. Tiirarka \"Ha soo gelin\" waa laga tagayaa.",
+    yourColumn: "Tiirka faylkaaga", example: "Tusaale", field: "Meesha alaabta", column: "tiir", skip: "Ha soo gelin",
+    needs: "Qasab: tiir ku xir {fields}.", photosSkipped: "{n} sawir waa laga tagay (ma aha PNG / JPG / WEBP, ama ka badan 2 MB): {names}",
+    checkRows: "Hubi safafka", checking: "Safafka waa la hubinayaa…", saving: "Alaabta waa la kaydinayaa…", downloadingPhotos: "Sawirrada waa la soo dejinayaa…",
+    ready: "diyaar u ah soo gelinta", withProblems: "dhibaato leh (waa laga tagayaa)", fixText: "Safafka dhibaatada leh waa laga tagayaa. Ku sax faylkaaga oo mar dambe soo geli, ama hadda soo geli kuwa diyaarka ah.",
+    importN: "Soo geli {n} alaab", row: "Saf", problem: "Dhibaato", usedBy: "waxaa hore u isticmaalay", skipped: "Laga tagay", savedWithNote: "La kaydiyay",
+    doneText: "{n} alaab ayaa la soo geliyay.", donePhotos: "{n} sawir leh.", doneSkipped: "{n} saf ayaa laga tagay. Ku sax faylkaaga oo soo geli safafkaas oo keliya.",
+    warn: {
+      photo_notFound: "lama dooran sawir magaciisu yahay \"{value}\" (sawir la'aan ayaa loo kaydiyay)", photo_badLink: "link-ga sawirku sax ma aha", photo_blockedAddress: "link-gan sawirka lama oggola",
+      photo_tooBig: "sawirku wuu ka badan yahay 2 MB (sawir la'aan ayaa loo kaydiyay)", photo_notImage: "sawirku ma aha PNG, JPG ama WEBP", photo_timeout: "link-ga sawirku ma jawaabin",
+      photo_failed: "sawirka lama soo dejin karin", supplierNotFound: "ma jiro alaab-qeybiye la yiraahdo \"{value}\" (alaab-qeybiye la'aan ayaa loo kaydiyay)"
+    }
+  },
   bulk: {
     title: "Alaab badan hal mar ku dar", open: "Hal mar ku dar",
     help: "Qor ama ku dheji alaab badan hal mar. Safafka Excel ka koobiye oo ku dheji unug kasta (safka cinwaanka magaca ayaa lagu aqoonsadaa). Hubi wuxuu muujiyaa waxa la saxayo; Diiwaangeli wuxuu kaydiyaa saf kasta oo sax ah.",
@@ -1744,7 +1794,7 @@ const so = {
     costPrice: "Qiimaha iibsiga", sellingPrice: "Qiimaha tafaariiqda", wholesalePrice: "Qiimaha jumlada", minStock: "Kaydka ugu yar", openingStock: "Kaydka bilowga",
     stock: "Kaydka", active: "Firfircoon", inactive: "Aan firfircoonayn", showInactive: "Muuji kuwa aan firfircoonayn", lowOnly: "Kaydka yar oo keliya", adjust: "Hagaaji kaydka",
     adjustHelp: "Isticmaal tiro togan si aad kayd ugu darto iyo tiro taban si aad uga saarto (tusaale −3 alaab dhaawacan).",
-    qtyChange: "Isbeddelka tirada", history: "Taariikhda kaydka", import: "Soo geli CSV",
+    qtyChange: "Isbeddelka tirada", history: "Taariikhda kaydka", import: "Soo geli alaab",
     importHelp: "Tiirarka CSV: name, size, sku, barcode, category, unit, costPrice, sellingPrice, wholesalePrice, minPrice, priceEdit (fixed / editable / permission), minStock, openingStock",
     importDone: "{n} alaab ayaa la soo geliyay.",
     stockValue: "Qiimaha kaydka", totalProducts: "Wadarta: {n} alaab", totalAllPages: "Dhammaan alaabta la shaandheeyay, bog kasta", lowStockShort: "Digniinta kayd yar", size: "Cabbirka", sizePh: "Cabbirka", sizeHint: "Wuxuu ka muuqdaa magaca kadib meel kasta, tusaale DOP Shampoo 400ml.", showsAs: "Wuxuu u muuqdaa: {name}", namePh: "Magaca alaabta",
