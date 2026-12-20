@@ -1501,12 +1501,6 @@ tr.is-muted td { opacity: .6; }
 .history-detail__grid ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
 .history-detail__grid .is-neg { color: #b42318; }
 .statement-opening td { background: #f8f9fc; }
-.walkin-box { display: grid; gap: 6px; margin-bottom: 14px; padding: 10px 12px; border: 1px dashed #c9cfe0; border-radius: 12px; background: #fafbfe; }
-.walkin-box__title { display: flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 700; }
-.walkin-box__title .icon { width: 15px; height: 15px; }
-.walkin-box__fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.walkin-box small { font-size: .76rem; }
-@media (max-width: 600px) { .walkin-box__fields { grid-template-columns: 1fr; } }
 
 /* ---------- invoice editing and modification history ---------- */
 .check-row { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
@@ -2361,3 +2355,20 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
   .imp__map th:nth-child(2), .imp__map td:nth-child(2) { display: none; }
 }
 .imp__steps li b svg { flex: none; }
+
+/* ---------- Customers: permanent (customer accounts) and walk-in (from POS receipts) ---------- */
+.cust-tabs { margin-inline-start: auto; }
+.cust-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; }
+.cust-tabs__n { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #eef0f6; color: var(--navy); font-size: .76rem; font-weight: 700; text-align: center; }
+.cust-tabs button[aria-pressed="true"] .cust-tabs__n { background: rgba(255, 255, 255, .2); color: #fff; }
+.cust-group { margin: 6px 2px 0; color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.cust-tag { display: inline-block; margin-inline-start: 8px; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; vertical-align: middle; }
+.cust-tag--permanent { background: #e8edff; color: #2440a8; }
+.cust-tag--walkin { background: #fff1e6; color: #a34a00; }
+.party-card--walkin { border-style: dashed; border-color: #f3c9a6; background: #fffbf7; }
+.party-card--walkin .party-card__avatar { background: #ffe8d6; color: #c45a00; }
+.party-card--walkin .party-card__avatar .icon, .party-card--walkin .party-card__avatar svg { width: 20px; height: 20px; }
+.party-card--walkin .party-card__bal .money { color: var(--ink); }
+.walkin-step .modal__help { margin-top: 0; }
+@media (max-width: 700px) { .cust-tabs { margin-inline-start: 0; } }
+.walkin-step .form-actions { margin-top: 16px; }

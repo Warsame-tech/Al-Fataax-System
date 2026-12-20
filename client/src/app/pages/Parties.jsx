@@ -9,7 +9,7 @@ import { savePdf } from "../pdf.js";
 
 /** Customers (kind="customers") and suppliers (kind="suppliers") share this screen. */
 export default function Parties({ kind }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const can = usePerm();
   const isCustomer = kind === "customers";
   const [q, setQ] = useState("");
@@ -18,6 +18,13 @@ export default function Parties({ kind }) {
   const [statement, setStatement] = useState(null);
   const [history, setHistory] = useState(null);     // customer whose transaction history is open
   const rows = list.data?.[kind] || [];
+  // customers: permanent (customer accounts) and walk-in (phone / name typed at the POS, from their receipts)
+  const [view, setView] = useState("all");
+  const walk = useApi(isCustomer && can("customers.view") ? `/api/customers/walk-ins?q=${encodeURIComponent(q)}` : null);
+  const walkIns = walk.data?.walkIns || [];
+  const [receipts, setReceipts] = useState(null);   // walk-in customer whose receipts are open
+  const showPermanent = !isCustomer || view !== "walkin";
+  const showWalkIns = isCustomer && view !== "permanent";
   // ?open=<id> (global search, Ctrl + K): a customer opens their history, a supplier their statement
   const [params, setParams] = useSearchParams();
   useEffect(() => {
@@ -34,18 +41,32 @@ export default function Parties({ kind }) {
       <PageHeader icon={isCustomer ? "users" : "store"} title={t(`ui.parties.${kind}`)} actions={
         can(editPerm) && <button type="button" className="btn btn--primary" onClick={() => setEditing({})}><Icon name="plus" /><span>{t(isCustomer ? "ui.parties.addCustomer" : "ui.parties.addSupplier")}</span></button>
       } />
-      <div className="toolbar"><SearchBox value={q} onChange={setQ} /></div>
+      <div className="toolbar">
+        <SearchBox value={q} onChange={setQ} />
+        {isCustomer && (
+          <div className="seg cust-tabs" role="tablist">
+            {[["all", rows.length + walkIns.length], ["permanent", rows.length], ["walkin", walkIns.length]].map(([v, n]) => (
+              <button key={v} type="button" role="tab" aria-selected={view === v} aria-pressed={view === v} onClick={() => setView(v)}>
+                {t(`ui.parties.view.${v}`)} <span className="cust-tabs__n">{n}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
-      {list.loading && !list.data ? <Loading /> : rows.length === 0 ? (
+      {!showPermanent ? null : list.loading && !list.data ? <Loading /> : rows.length === 0 ? (view === "all" && walkIns.length ? null :
         <EmptyState icon={isCustomer ? "users" : "store"} text={t(isCustomer ? "ui.parties.emptyCustomers" : "ui.parties.emptySuppliers")} />
       ) : (
         <div className="cards-list">
+          {isCustomer && view === "all" && <h3 className="cust-group">{t("ui.parties.view.permanent")}</h3>}
           {rows.map((p) => (
-            <article key={p.id} className="party-card">
+            <article key={p.id} className={"party-card" + (isCustomer ? " party-card--permanent" : "")}>
               <div className="party-card__main">
                 <span className="party-card__avatar">{p.name.slice(0, 1).toUpperCase()}</span>
                 <div>
-                  <strong><span className="party-card__name">{p.name}</span>{p.priceTier === "wholesale" && <span className="track-tag tier-tag">{t("ui.pricing.tierShort.wholesale")}</span>}</strong>
+                  <strong><span className="party-card__name">{p.name}</span>
+                    {isCustomer && <span className="cust-tag cust-tag--permanent">{t("ui.parties.permanentTag")}</span>}
+                    {p.priceTier === "wholesale" && <span className="track-tag tier-tag">{t("ui.pricing.tierShort.wholesale")}</span>}</strong>
                   <small>{[p.phone, p.email].filter(Boolean).join(" · ") || "—"}</small>
                 </div>
               </div>
@@ -64,10 +85,65 @@ export default function Parties({ kind }) {
         </div>
       )}
 
+      {showWalkIns && (walk.loading && !walk.data ? <Loading /> : walkIns.length === 0 ? (view === "walkin" || rows.length === 0
+        ? <EmptyState icon="users" text={t("ui.parties.emptyWalkIns")} /> : null) : (
+        <div className="cards-list">
+          {view === "all" && <h3 className="cust-group">{t("ui.parties.view.walkin")}</h3>}
+          {walkIns.map((w) => (
+            <article key={w.key} className="party-card party-card--walkin">
+              <div className="party-card__main">
+                <span className="party-card__avatar"><Icon name="user" /></span>
+                <div>
+                  <strong><span className="party-card__name">{w.name || w.phone}</span><span className="cust-tag cust-tag--walkin">{t("ui.history.walkInTag")}</span></strong>
+                  <small>{w.name && w.phone ? w.phone : w.phone ? "" : t("ui.parties.noPhone")}</small>
+                </div>
+              </div>
+              <div className="party-card__bal">
+                <small>{fill(t("ui.parties.visits"), { n: w.visits })} · {t("ui.parties.lastVisit")} {date(w.lastVisit, lang)}</small>
+                <Money value={w.spent} />
+              </div>
+              <div className="party-card__actions">
+                <button type="button" className="btn btn--outline btn--sm" onClick={() => setReceipts(w)}><Icon name="receipt" /><span>{t("ui.parties.receipts")}</span></button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ))}
+
+      {receipts && <WalkInReceipts walkIn={receipts} onClose={() => setReceipts(null)} />}
       {editing && <PartyForm kind={kind} party={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
       {statement && <Statement kind={kind} party={statement} onClose={() => { setStatement(null); list.reload(); }} />}
       {history && <CustomerHistory party={history} onClose={() => { setHistory(null); list.reload(); }} />}
     </div>
+  );
+}
+
+/* A walk-in customer's receipts (each opens the sale) */
+function WalkInReceipts({ walkIn, onClose }) {
+  const { t, lang } = useLanguage();
+  const r = useApi(`/api/customers/walk-ins/receipts?key=${encodeURIComponent(walkIn.key)}`);
+  const list = r.data?.receipts || [];
+  return (
+    <Modal title={`${t("ui.parties.receipts")} · ${walkIn.name || walkIn.phone}`} onClose={onClose} wide>
+      <p className="history-who">{[walkIn.phone, fill(t("ui.parties.visits"), { n: walkIn.visits })].filter(Boolean).join(" · ")}
+        <span className="cust-tag cust-tag--walkin">{t("ui.history.walkInTag")}</span></p>
+      {r.loading && !r.data ? <Loading /> : list.length === 0 ? <EmptyState icon="receipt" text={t("ui.history.empty")} /> : (
+        <div className="table-wrap">
+          <table className="table table--compact">
+            <thead><tr><th>{t("ui.common.date")}</th><th>{t("ui.history.number")}</th><th>{t("ui.history.branch")}</th><th className="num">{t("ui.history.total")}</th><th>{t("ui.history.status")}</th></tr></thead>
+            <tbody>{list.map((x) => (
+              <tr key={x.id} className={x.status === "cancelled" ? "is-muted" : ""}>
+                <td>{date(x.at, lang, true)}</td>
+                <td><Link to={`/app/sales/${x.id}`}>{x.number}</Link>{x.cashier && <small className="cell-sub">{x.cashier}</small>}</td>
+                <td>{x.branch || "—"}</td>
+                <td className="num"><Money value={x.total} /></td>
+                <td><StatusBadge status={x.status} /></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
   );
 }
 

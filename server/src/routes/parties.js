@@ -4,6 +4,7 @@ import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
 import { ah, text, optText, id, money, withTx, ensureOwned, badRequest, num, round2, METHODS, today } from "../lib/http.js";
 import { moneyMove } from "../lib/ledger.js";
+import { branchSql } from "../lib/branches.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -168,6 +169,38 @@ function partyRouter(kind) {
     );
     res.json({ [kind]: rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, email: r.email, address: r.address, notes: r.notes ?? null,
       ...(isCustomer ? { priceTier: r.price_tier || "retail" } : {}), balance: num(r.balance), overdue: num(r.overdue) })) });
+  }));
+
+  /*
+   * Walk-in customers: the name / phone typed for a sale without a customer account (POS → Confirm payment).
+   * They are not customer accounts (no credit, no statement): one line per phone (or per name when no phone was given),
+   * from their receipts. GET /walk-ins?q=  ·  GET /walk-ins/receipts?key=
+   * Staff tied to one branch see only that branch's sales.
+   */
+  const WALKIN_KEY = "COALESCE(NULLIF(TRIM(s.walkin_phone), ''), CONCAT('n:', LOWER(TRIM(s.walkin_name))))";
+  if (isCustomer) router.get("/walk-ins", requirePerm("customers.view"), ah(async (req, res) => {
+    const q = text(req.query.q, 80);
+    const [rows] = await pool.query(
+      `SELECT w.k, MAX(w.walkin_phone) phone, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(TRIM(w.walkin_name), '') ORDER BY w.sold_at DESC SEPARATOR '\n'), '\n', 1) name,
+              COUNT(*) visits, SUM(w.total) spent, MAX(w.sold_at) last_visit
+         FROM (SELECT ${WALKIN_KEY} k, s.walkin_name, NULLIF(TRIM(s.walkin_phone), '') walkin_phone, s.total, s.sold_at FROM sales s
+                WHERE s.business_id = ?${branchSql(req)("s")} AND s.customer_id IS NULL AND s.status <> 'cancelled'
+                  AND (NULLIF(TRIM(s.walkin_phone), '') IS NOT NULL OR NULLIF(TRIM(s.walkin_name), '') IS NOT NULL)
+                  ${q ? "AND (s.walkin_name LIKE ? OR s.walkin_phone LIKE ?)" : ""}) w
+        GROUP BY w.k ORDER BY last_visit DESC LIMIT 500`,
+      q ? [req.business.id, `%${q}%`, `%${q}%`] : [req.business.id]);
+    res.json({ walkIns: rows.map((r) => ({ key: r.k, name: r.name || "", phone: r.phone || "", visits: num(r.visits), spent: num(r.spent), lastVisit: r.last_visit })) });
+  }));
+  if (isCustomer) router.get("/walk-ins/receipts", requirePerm("customers.view"), ah(async (req, res) => {
+    const key = text(req.query.key, 130);
+    if (!key) throw badRequest({ key: "required" });
+    const [rows] = await pool.query(
+      `SELECT s.id, s.receipt_no, s.sold_at, s.total, s.amount_paid, s.status, s.walkin_name, s.walkin_phone, b.name branch, u.full_name cashier
+         FROM sales s LEFT JOIN branches b ON b.id = s.branch_id LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.business_id = ?${branchSql(req)("s")} AND s.customer_id IS NULL AND ${WALKIN_KEY} = ?
+        ORDER BY s.sold_at DESC LIMIT 1000`, [req.business.id, key]);
+    res.json({ receipts: rows.map((r) => ({ id: r.id, number: r.receipt_no, at: r.sold_at, total: num(r.total), status: r.status, name: r.walkin_name || "",
+      phone: r.walkin_phone || "", branch: r.branch || null, cashier: r.cashier || null })) });
   }));
 
   router.post("/", requirePerm(`${perm}.edit`), ah(async (req, res) => {

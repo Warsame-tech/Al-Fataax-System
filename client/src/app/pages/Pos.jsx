@@ -428,8 +428,10 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const [discount, setDiscount] = useState("");
   const [discMode, setDiscMode] = useState("percent"); // "percent" | "amount"
   const [payments, setPayments] = useState([]);    // [{ key, paymentMethodId, kind, label, amount }]
-  // walk-in customer (no customer chosen): name / phone kept on the sale, to find their purchases later (Sales history search)
+  // walk-in customer (no customer chosen): after Confirm payment, phone / name are asked (optional) and kept on the sale and
+  // the receipt; they appear under Customers → Walk-in
   const [walkIn, setWalkIn] = useState({ name: "", phone: "" });
+  const [askWalkIn, setAskWalkIn] = useState(false);
   // promotions running now (server works them out the same way when the sale is saved) and the discount rules
   const [promo, setPromo] = useState(null);
   const rules = useApi("/api/promotions/rules");
@@ -493,12 +495,17 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const setAmount = (key, v) => setPayments((list) => list.map((p) => (p.key === key ? { ...p, amount: v } : p)));
   const remove = (key) => setPayments((list) => list.filter((p) => p.key !== key));
 
-  const confirm = async () => {
+  const confirm = () => {
     if (belowCost) { setCostAlert(true); return; }
+    if (!customer) { setAskWalkIn(true); return; }
+    finish(null);
+  };
+  const finish = async (w) => {
+    setAskWalkIn(false);
     const body = {
       ...(submit ? {} : { items: saleItems(cart) }),
       customerId: customer?.id || null,
-      ...(!customer && (walkIn.name.trim() || walkIn.phone.trim()) ? { walkIn: { name: walkIn.name.trim(), phone: walkIn.phone.trim() } } : {}),
+      ...(!customer && w && (w.name.trim() || w.phone.trim()) ? { walkIn: { name: w.name.trim(), phone: w.phone.trim() } } : {}),
       discount: disc || 0,
       ...(approval ? { approvalToken: approval.token } : {}),
       ...(priceApproval ? { priceApprovalToken: priceApproval.token } : {}),
@@ -518,6 +525,7 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
             .map((i) => cart[i]?.product.name).filter(Boolean)}
           bill={costCheck.bill || sub.fieldErrors?.discount === "belowCost" || sub.fieldErrors?.payments === "paidBelowCost"} paid={paidLess > 0 || sub.fieldErrors?.payments === "paidBelowCost"} />
       )}
+      {askWalkIn && <WalkInStep value={walkIn} onChange={setWalkIn} busy={sub.busy} onSkip={() => finish(null)} onSave={() => finish(walkIn)} onClose={() => setAskWalkIn(false)} />}
       {askingPrice && <ManagerApproval what="price" onClose={() => setAskingPrice(false)} onApproved={(a) => { setPriceApproval(a); setAskingPrice(false); }} />}
       <div className="paybox">
         <div className="paybox__left">
@@ -579,16 +587,6 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
         </div>
 
         <div className="paybox__right">
-          {!customer && (
-            <div className="walkin-box">
-              <span className="walkin-box__title"><Icon name="users" /> {t("ui.history.walkIn")}</span>
-              <div className="walkin-box__fields">
-                <input className="input input--sm" type="tel" inputMode="tel" value={walkIn.phone} onChange={(e) => setWalkIn((w) => ({ ...w, phone: e.target.value }))} placeholder={t("ui.history.walkInPhone")} aria-label={t("ui.history.walkInPhone")} maxLength={30} />
-                <input className="input input--sm" value={walkIn.name} onChange={(e) => setWalkIn((w) => ({ ...w, name: e.target.value }))} placeholder={t("ui.history.walkInName")} aria-label={t("ui.history.walkInName")} maxLength={120} />
-              </div>
-              <small className="muted">{t("ui.history.walkInHint")}</small>
-            </div>
-          )}
           <h3>{t("ui.pos.applied")}</h3>
           {payments.length === 0 ? <p className="dash-empty">{t("ui.pos.noApplied")}</p> : (
             <ul className="paybox__applied">
@@ -619,6 +617,36 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
           </button>
         </div>
       </div>
+    </Modal>
+  );
+}
+
+/*
+ * After Confirm payment (no customer account chosen): the walk-in customer's phone and name, both optional.
+ * Saved with the sale, printed on the receipt, and listed under Customers → Walk-in. Skip finishes the sale without them.
+ */
+function WalkInStep({ value, onChange, busy, onSkip, onSave, onClose }) {
+  const { t } = useLanguage();
+  const filled = value.name.trim() || value.phone.trim();
+  return (
+    <Modal title={t("ui.history.walkInStep")} onClose={onClose}>
+      <form className="walkin-step" onSubmit={(e) => { e.preventDefault(); if (filled) onSave(); else onSkip(); }}>
+        <p className="modal__help">{t("ui.history.walkInHint")}</p>
+        <div className="form-grid form-grid--2">
+          <Field label={`${t("ui.history.walkInPhone")} ${t("ui.common.optional")}`}>
+            <input className="input" type="tel" inputMode="tel" autoFocus value={value.phone} maxLength={30} placeholder="+252 …"
+              onChange={(e) => onChange((w) => ({ ...w, phone: e.target.value }))} />
+          </Field>
+          <Field label={`${t("ui.history.walkInName")} ${t("ui.common.optional")}`}>
+            <input className="input" value={value.name} maxLength={120} placeholder={t("ui.history.walkInName")}
+              onChange={(e) => onChange((w) => ({ ...w, name: e.target.value }))} />
+          </Field>
+        </div>
+        <div className="form-actions">
+          <button type="button" className="btn btn--outline" onClick={onSkip} disabled={busy}>{t("ui.history.walkInSkip")}</button>
+          <button type="submit" className="btn btn--primary" disabled={busy || !filled}><Icon name="check" /><span>{t("ui.history.walkInSave")}</span></button>
+        </div>
+      </form>
     </Modal>
   );
 }

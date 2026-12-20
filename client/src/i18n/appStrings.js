@@ -465,7 +465,8 @@ const en = {
     payments: "Payment history", returns: "Returns and refunds", noPayments: "No payments yet.", refundTag: "Refund", returnedTag: "Returned", returnLine: "{amount} returned · {refund} refunded",
     statuses: { paid: "Paid", partially_paid: "Partly paid", unpaid: "Unpaid", overdue: "Overdue", cancelled: "Cancelled", returned: "With returns" },
     empty: "No transactions match.", exportCsv: "Download CSV", showDetails: "Payments and returns",
-    walkIn: "Walk-in customer (optional)", walkInName: "Name", walkInPhone: "Phone number", walkInHint: "Saved on the receipt. Search the phone in Sales history to find this customer's purchases later.",
+    walkIn: "Walk-in customer (optional)", walkInName: "Name", walkInPhone: "Phone number", walkInHint: "Saved on the receipt and listed under Customers → Walk-in customers, with all their receipts. Both are optional.",
+    walkInStep: "Walk-in customer", walkInSkip: "Skip", walkInSave: "Save and finish",
     walkInTag: "Walk-in"
   },
   invEdit: {
@@ -781,6 +782,9 @@ const en = {
     moveTypes: { consumption: "Used by recipe", production: "Batch prepared", opening: "Opening stock", purchase: "Purchase", sale: "POS sale", invoice: "Invoice", adjustment: "Adjustment", return_in: "Returned in", return_out: "Returned out", purchase_return: "Purchase cancelled" }
   },
   parties: {
+    view: { all: "All", permanent: "Permanent customers", walkin: "Walk-in customers" }, permanentTag: "Permanent",
+    emptyWalkIns: "No walk-in customers yet. Their phone or name is asked after Confirm payment at the POS.", noPhone: "No phone",
+    visits: "{n} visits", lastVisit: "last", receipts: "Receipts",
     customers: "Customers", suppliers: "Suppliers", addCustomer: "Add customer", addSupplier: "Add supplier", editCustomer: "Edit customer",
     editSupplier: "Edit supplier", owesYou: "Owes you", youOwe: "You owe", overdue: "Overdue", statement: "Account statement",
     receivePayment: "Receive payment", paySupplier: "Pay supplier", debit: "Charged", credit: "Paid", runningBalance: "Balance",
@@ -1496,7 +1500,8 @@ const so = {
     payments: "Taariikhda lacag-bixinta", returns: "Celinta iyo lacag celinta", noPayments: "Weli lacag lama bixin.", refundTag: "Lacag celin", returnedTag: "La celiyay", returnLine: "{amount} la celiyay · {refund} lacag la celiyay",
     statuses: { paid: "La bixiyay", partially_paid: "Qayb la bixiyay", unpaid: "Lama bixin", overdue: "Waqtigii dhaafay", cancelled: "La joojiyay", returned: "Celin leh" },
     empty: "Dhaqdhaqaaq u dhigma ma jiro.", exportCsv: "Soo deji CSV", showDetails: "Lacag-bixinta iyo celinta",
-    walkIn: "Macmiil soo socod ah (ikhtiyaari)", walkInName: "Magaca", walkInPhone: "Lambarka taleefanka", walkInHint: "Waxaa lagu kaydiyaa rasiidka. Ka raadi lambarka Taariikhda iibka si aad mar dambe u hesho iibsashadiisa.",
+    walkIn: "Macmiil soo socod ah (ikhtiyaari)", walkInName: "Magaca", walkInPhone: "Lambarka taleefanka", walkInHint: "Waxaa lagu kaydiyaa rasiidka, waxaana lagu muujiyaa Macaamiisha → Macaamiil soo socod ah, oo ay la socdaan rasiidyadooda oo dhan. Labaduba waa ikhtiyaari.",
+    walkInStep: "Macmiil soo socod ah", walkInSkip: "Ka gudub", walkInSave: "Kaydi oo dhammee",
     walkInTag: "Soo socod"
   },
   invEdit: {
@@ -1812,6 +1817,9 @@ const so = {
     moveTypes: { consumption: "Cunto-karin ayaa isticmaashay", production: "Dufcad la diyaariyay", opening: "Kaydka bilowga", purchase: "Iibsi", sale: "Iib POS", invoice: "Qaansheeg", adjustment: "Hagaajin", return_in: "La soo celiyay", return_out: "La celiyay", purchase_return: "Iibsi la joojiyay" }
   },
   parties: {
+    view: { all: "Dhammaan", permanent: "Macaamiil joogto ah", walkin: "Macaamiil soo socod ah" }, permanentTag: "Joogto",
+    emptyWalkIns: "Weli ma jiraan macaamiil soo socod ah. Taleefankooda ama magacooda waxaa la weydiiyaa marka la xaqiijiyo lacag bixinta POS-ka.", noPhone: "Taleefan ma leh",
+    visits: "{n} jeer", lastVisit: "ugu dambeysay", receipts: "Rasiidyada",
     customers: "Macaamiisha", suppliers: "Alaab-qeybiyeyaasha", addCustomer: "Ku dar macmiil", addSupplier: "Ku dar alaab-qeybiye", editCustomer: "Wax ka beddel macmiilka",
     editSupplier: "Wax ka beddel alaab-qeybiyaha", owesYou: "Wuu kugu leeyahay", youOwe: "Waad ku leedahay", overdue: "Waqtigii dhaafay", statement: "Bayaanka akoonka",
     receivePayment: "Qaado lacag", paySupplier: "Bixi alaab-qeybiyaha", debit: "Lagu dallacay", credit: "La bixiyay", runningBalance: "Haraaga",
