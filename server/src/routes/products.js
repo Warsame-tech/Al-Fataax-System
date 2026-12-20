@@ -146,7 +146,7 @@ const withLocation = (loc) => (loc
 const SORTS = { name: "p.name, p.size, p.shade", size: "p.size", value: "(p.stock_qty * p.cost_price)", sku: "p.sku", category: "c.name", brand: "b.name", cost: "p.cost_price", price: "p.selling_price", stock: "p.stock_qty", updated: "p.updated_at", expiry: "next_expiry IS NULL, next_expiry" };
 const STATUS_WHERE = {
   in: "p.stock_qty > p.min_stock", low: "p.stock_qty > 0 AND p.stock_qty <= p.min_stock",
-  out: "p.stock_qty = 0", negative: "p.stock_qty < 0", lowOrOut: "p.stock_qty <= p.min_stock"
+  out: "p.stock_qty = 0", negative: "p.stock_qty < 0", lowOrOut: "p.stock_qty <= p.min_stock", available: "p.stock_qty > 0"
 };
 const EXPIRY_WHERE = {
   expired: "EXISTS (SELECT 1 FROM product_batches eb WHERE eb.product_id = p.id AND eb.qty > 0 AND eb.expiry_date < UTC_DATE())",

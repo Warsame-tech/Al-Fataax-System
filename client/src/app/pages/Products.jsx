@@ -532,7 +532,6 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             <div className="prod-photo__actions">
               <button type="button" className="btn btn--outline btn--sm" onClick={() => fileRef.current?.click()}><Icon name="upload" /><span>{t(shown ? "ui.products.imageChange" : "ui.products.imageChoose")}</span></button>
               {shown && <button type="button" className="link-btn" onClick={() => { setImage(null); setPreview(null); setRemoveImage(true); }}>{t("ui.products.imageRemove")}</button>}
-              <small className="ff__hint">{t("ui.products.imageHint")}</small>
               {err.image && <span className="ff__error">{t(`ui.errors.${err.image}`)}</span>}
             </div>
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pick} />
@@ -585,7 +584,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
 
         {profile.itemKinds && (
           <>
-            <Field label={t("ui.food.itemKind")} hint={t(`ui.food.kindHint.${f.itemKind || "goods"}`)} error={err.itemKind}>
+            <Field label={t("ui.food.itemKind")} error={err.itemKind}>
               <select className="input" value={f.itemKind || "goods"} onChange={set("itemKind")}>{profile.itemKinds.map((k) => <option key={k} value={k}>{t(`ui.food.kinds.${k}`)}</option>)}</select>
             </Field>
             {["menu", "modifier"].includes(f.itemKind) && (
@@ -600,7 +599,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
         )}
         {profile.electronics && (
           <>
-            <Field label={t("ui.products.productType")} hint={t("ui.products.productTypeHint")}>
+            <Field label={t("ui.products.productType")}>
               <select className="input input--type-sm" value={f.productType} onChange={(e) => chooseType(e.target.value)}>
                 <option value="">{t("ui.common.choose")}</option>
                 {PRODUCT_TYPES.map((x) => <option key={x.key} value={x.key}>{x.key}</option>)}
@@ -609,7 +608,6 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             <Field label={`${t("ui.products.modelNumber")} ${t("ui.common.optional")}`}><input className="input" value={f.modelNumber} onChange={set("modelNumber")} placeholder={t("ui.products.modelNumberPh")} /></Field>
           </>
         )}
-        {(profile.variants.length > 1 || profile.variantGroups) && <p className="form-sub ff--full"><Icon name="layers" /> {t(profile.electronics ? "ui.products.variantSectionElec" : profile.fashion ? "ui.products.variantSectionFashion" : "ui.products.variantSection")}</p>}
         {variantFields.map((v) => (
           <Field key={v} label={`${L(v)} ${t("ui.common.optional")}`} error={err[v]}>
             <div className="qty-unit">
@@ -639,11 +637,10 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
         )}
         {profile.fabric && (
           <>
-            <p className="form-sub ff--full"><Icon name="roll" /> {t("ui.products.fabricSection")}</p>
             <Field label={`${L("modelNumber")} ${t("ui.common.optional")}`}><input className="input" value={f.modelNumber} onChange={set("modelNumber")} placeholder={L("modelNumber")} /></Field>
             <Field label={`${L("genericName")} ${t("ui.common.optional")}`}><input className="input" value={f.genericName} onChange={set("genericName")} placeholder={t("ui.products.compositionPh")} /></Field>
-            <Field label={`${t("ui.fabric.shadeCode")} ${t("ui.common.optional")}`} hint={t("ui.fabric.shadeCodeHint")}><input className="input" value={f.shadeCode} onChange={set("shadeCode")} maxLength={40} placeholder={t("ui.fabric.shadeCode")} /></Field>
-            <Field label={`${t("ui.fabric.gsm")} ${t("ui.common.optional")}`} error={err.gsm} hint={t("ui.fabric.gsmHint")}><input className="input" type="number" min="0" step="any" value={f.gsm} onChange={set("gsm")} placeholder="g/m²" /></Field>
+            <Field label={`${t("ui.fabric.shadeCode")} ${t("ui.common.optional")}`}><input className="input" value={f.shadeCode} onChange={set("shadeCode")} maxLength={40} placeholder={t("ui.fabric.shadeCode")} /></Field>
+            <Field label={`${t("ui.fabric.gsm")} ${t("ui.common.optional")}`} error={err.gsm}><input className="input" type="number" min="0" step="any" value={f.gsm} onChange={set("gsm")} placeholder="g/m²" /></Field>
             <Field label={`${t("ui.common.supplier")} ${t("ui.common.optional")}`} error={err.supplierId}>
               <select className="input" value={f.supplierId} onChange={set("supplierId")}>
                 <option value="">—</option>
@@ -669,7 +666,6 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
 
         {profile.jewelry && (
           <>
-            <p className="form-sub ff--full"><Icon name="gem" /> {t("ui.jewelry.section")}</p>
             <Field label={t("ui.jewelry.metal")}>
               <select className="input" value={f.metal} onChange={(e) => setF((x) => ({ ...x, metal: e.target.value, purity: "" }))}>
                 <option value="">{t("ui.common.choose")}</option>
@@ -684,9 +680,9 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             </Field>
             <Field label={t("ui.jewelry.grossWeight")} error={err.grossWeight}><input className="input" type="number" min="0" step={wStep} value={f.grossWeight} onChange={set("grossWeight")} placeholder={t("ui.jewelry.grams")} /></Field>
             <Field label={`${t("ui.jewelry.stoneWeight")} ${t("ui.common.optional")}`} error={err.stoneWeight}><input className="input" type="number" min="0" step={wStep} value={f.stoneWeight} onChange={set("stoneWeight")} placeholder={t("ui.jewelry.grams")} /></Field>
-            <Field label={t("ui.jewelry.netWeight")} hint={t("ui.jewelry.netHint")}><input className="input packaging__total" readOnly tabIndex={-1} value={`${jNet.toFixed(jRates.data?.weightDecimals ?? 3)} g`} /></Field>
+            <Field label={t("ui.jewelry.netWeight")}><input className="input packaging__total" readOnly tabIndex={-1} value={`${jNet.toFixed(jRates.data?.weightDecimals ?? 3)} g`} /></Field>
             {costView && (
-              <Field label={t("ui.jewelry.costPerGram")} error={err.costPerGram || err.pricingMode} hint={costEdit ? t("ui.jewelry.costPerGramHint") : t("ui.pricing.costLocked")}>
+              <Field label={t("ui.jewelry.costPerGram")} error={err.costPerGram || err.pricingMode}>
                 <input className="input" type="number" min="0" step="any" value={f.costPerGram} onChange={set("costPerGram")} placeholder={t("ui.jewelry.costPerGram")} disabled={!costEdit} />
               </Field>
             )}
@@ -706,7 +702,6 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             )}
             <div className="ff">
               <label className="checkbox"><input type="checkbox" checked={f.uniqueItem} onChange={set("uniqueItem")} /><span>{t("ui.jewelry.unique")}</span></label>
-              <small className="ff__hint">{t("ui.jewelry.uniqueHint")}</small>
             </div>
             <Field label={t("ui.jewelry.itemStatusLabel")}>
               <select className="input" value={f.itemStatus} onChange={set("itemStatus")} disabled={f.itemStatus === "sold"}>
@@ -728,48 +723,45 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             </Field>
           </>
         )}
-        <Field label={L("unit")} error={err.unit || err.tracking} hint={rollLocked ? t("ui.fabric.rollUnitLocked") : f.tracking === "roll" ? t("ui.fabric.rollUnitHint") : profile.packaging ? t("ui.products.baseUnitHint") : undefined}>
+        <Field label={L("unit")} error={err.unit || err.tracking} hint={rollLocked ? t("ui.fabric.rollUnitLocked") : undefined}>
           <select className="input" value={f.tracking === "roll" ? "roll" : f.unit} onChange={(e) => chooseUnit(e.target.value)} disabled={rollLocked && f.tracking === "roll"}>
             {units.filter((u) => !(profile.fabric && u === "roll" && rollLocked)).map((u) => <option key={u} value={u}>{unitFull(t, u)}</option>)}
           </select>
         </Field>
         {profile.serials && (
-          <Field label={t("ui.products.tracking")} error={err.tracking} hint={t(`ui.products.trackingHint.${f.tracking}`)}>
+          <Field label={t("ui.products.tracking")} error={err.tracking}>
             <select className="input" value={f.tracking} onChange={set("tracking")}>{TRACKING.map((x) => <option key={x} value={x}>{t(`ui.products.trackingOptions.${x}`)}</option>)}</select>
           </Field>
         )}
         {profile.packaging && <PackagingEditor pack={pack} setPack={setPack} unit={f.unit} sellingPrice={f.sellingPrice} errors={err} />}
         {/* prices (every business type): cost (costs.view / costs.edit), retail, wholesale, minimum, and who may change the price at a sale */}
-        <p className="form-sub ff--full"><Icon name="tag" /> {t("ui.pricing.section")}</p>
         {fabricRoll ? <RollSection yd={yd} setYd={setYd} costEditable={!rollLocked && costEdit} showCost={costView} costPerMeter={Number(f.costPrice) || 0} err={err} /> : (<>
         {!costView ? null : profile.jewelry
-          ? <Field label={L("costPrice")} error={err.costPrice} hint={jCost !== null ? fill(t("ui.jewelry.costFormula"), { net: jNet.toFixed(jRates.data?.weightDecimals ?? 3), rate: m(Number(f.costPerGram) || 0) }) : t("ui.jewelry.costFromGram")}>
+          ? <Field label={L("costPrice")} error={err.costPrice} hint={jCost !== null ? fill(t("ui.jewelry.costFormula"), { net: jNet.toFixed(jRates.data?.weightDecimals ?? 3), rate: m(Number(f.costPerGram) || 0) }) : undefined}>
               <input className="input packaging__total" readOnly tabIndex={-1} value={jCost !== null ? m(jCost) : f.costPrice === "" ? "—" : m(Number(f.costPrice) || 0)} />
             </Field>
           : (profile.fabric && f.tracking === "roll" && !isNew) || !costEdit
-            ? <Field label={L("costPrice")} hint={costEdit ? t("ui.fabric.avgCostHint") : t("ui.pricing.costLocked")}><input className="input packaging__total" readOnly tabIndex={-1} value={f.tracking === "roll" ? `${m(Number(f.costPrice) || 0)} / m` : m(Number(f.costPrice) || 0)} /></Field>
-            : <Field label={L("costPrice")} error={err.costPrice} hint={profile.fabric && f.tracking === "roll" ? t("ui.fabric.defaultCostHint") : undefined}><input className="input" type="number" min="0" step="any" value={f.costPrice} onChange={set("costPrice")} placeholder={L("costPrice")} /></Field>}
+            ? <Field label={L("costPrice")}><input className="input packaging__total" readOnly tabIndex={-1} value={f.tracking === "roll" ? `${m(Number(f.costPrice) || 0)} / m` : m(Number(f.costPrice) || 0)} /></Field>
+            : <Field label={L("costPrice")} error={err.costPrice}><input className="input" type="number" min="0" step="any" value={f.costPrice} onChange={set("costPrice")} placeholder={L("costPrice")} /></Field>}
         <Field label={profile.jewelry && f.pricingMode === "weight" ? t("ui.jewelry.fallbackPrice") : L("sellingPrice")} error={err.sellingPrice}><input className="input" type="number" min="0" step="any" value={f.sellingPrice} onChange={set("sellingPrice")} placeholder={L("sellingPrice")} /></Field>
         {!profile.hiddenFields?.includes("wholesalePrice") && <Field label={`${t("ui.products.wholesalePrice")} ${t("ui.common.optional")}`} error={err.wholesalePrice}><input className="input" type="number" min="0" step="any" value={f.wholesalePrice} onChange={set("wholesalePrice")} placeholder={t("ui.products.wholesalePrice")} /></Field>}
         </>)}
-        <Field label={`${t("ui.products.minPrice")} ${t("ui.common.optional")}`} error={err.minPrice} hint={fabricRoll ? `${t("ui.products.minPriceHint")} (/ m)` : t("ui.products.minPriceHint")}><input className="input" type="number" min="0" step="any" value={f.minPrice} onChange={set("minPrice")} placeholder={t("ui.products.minPrice")} /></Field>
-        <Field label={t("ui.pricing.priceEdit")} error={err.priceEdit} hint={t(`ui.pricing.priceEditHints.${f.priceEdit || "permission"}`)}>
+        <Field label={`${t("ui.products.minPrice")} ${t("ui.common.optional")}`} error={err.minPrice}><input className="input" type="number" min="0" step="any" value={f.minPrice} onChange={set("minPrice")} placeholder={t("ui.products.minPrice")} /></Field>
+        <Field label={t("ui.pricing.priceEdit")} error={err.priceEdit}>
           <select className="input" value={f.priceEdit || "permission"} onChange={set("priceEdit")}>
             {PRICE_EDIT.map((x) => <option key={x} value={x}>{t(`ui.pricing.priceEditOptions.${x}`)}</option>)}
           </select>
         </Field>
-        <Field label={L("lowStockAlert")} error={err.minStock} hint={t("ui.products.lowStockAlertHint")}><input className="input" type="number" min="0" step="any" value={f.minStock} onChange={set("minStock")} placeholder={L("lowStockAlert")} /></Field>
+        <Field label={L("lowStockAlert")} error={err.minStock}><input className="input" type="number" min="0" step="any" value={f.minStock} onChange={set("minStock")} placeholder={L("lowStockAlert")} /></Field>
         {profile.warranties && (
           <>
-            <p className="form-sub ff--full"><Icon name="shield-check" /> {t("ui.products.warrantySection")}</p>
-            <Field label={`${t("ui.warranty.duration")} ${t("ui.common.optional")}`} error={err.warrantyMonths} hint={t("ui.products.warrantyHint")}><input className="input" type="number" min="0" max="240" step="1" value={f.warrantyMonths} onChange={set("warrantyMonths")} placeholder={t("ui.warranty.duration")} /></Field>
+            <Field label={`${t("ui.warranty.duration")} ${t("ui.common.optional")}`} error={err.warrantyMonths}><input className="input" type="number" min="0" max="240" step="1" value={f.warrantyMonths} onChange={set("warrantyMonths")} placeholder={t("ui.warranty.duration")} /></Field>
             <Field label={`${t("ui.warranty.provider")} ${t("ui.common.optional")}`}><input className="input" value={f.warrantyProvider} onChange={set("warrantyProvider")} placeholder={t("ui.warranty.providerPh")} /></Field>
             <Field label={`${t("ui.warranty.terms")} ${t("ui.common.optional")}`} full><input className="input" value={f.warrantyTerms} onChange={set("warrantyTerms")} maxLength={255} placeholder={t("ui.warranty.terms")} /></Field>
           </>
         )}
         {profile.electronics && specFields.length > 0 && (
           <div className="ff ff--full specs">
-            <span className="ff__label"><Icon name="layers" /> {fill(t("ui.products.specsTitle"), { type: f.productType })}</span>
             <div className="specs__grid">
               {specFields.map((k) => (
                 <label key={k} className="specs__field">
@@ -785,7 +777,6 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
           <>
             <div className="ff">
               <label className="checkbox"><input type="checkbox" checked={f.rxRequired} onChange={set("rxRequired")} /><span>{t("ui.products.rxRequired")}</span></label>
-              <small className="ff__hint">{t("ui.products.rxHint")}</small>
             </div>
             <Field label={`${t("ui.products.storage")} ${t("ui.common.optional")}`}><input className="input" value={f.storageInstructions} onChange={set("storageInstructions")} placeholder={t("ui.products.storagePh")} maxLength={255} /></Field>
           </>
@@ -860,7 +851,6 @@ function PackagingEditor({ pack, setPack, unit, sellingPrice, errors }) {
   return (
     <div className="ff ff--full packaging">
       <span className="ff__label">{t("ui.products.packagingTitle")}</span>
-      <small className="ff__hint">{fill(t("ui.products.packagingHint"), { unit: base })}</small>
       {pack.map((l, i) => (
         <div key={i} className="packaging__row">
           <input className={"input" + (errors[`packaging.${i}.name`] ? " has-error" : "")} value={l.name} onChange={(e) => setLevel(i, "name", e.target.value)}

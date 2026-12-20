@@ -73,7 +73,13 @@ function Register() {
   const unitLabel = (u) => (t(`ui.products.units.${u}`).startsWith("ui.") ? u : t(`ui.products.units.${u}`));
   const m = useMoney();
   const [q, setQ] = useState("");
-  const products = useApi(`/api/products?location=default&q=${encodeURIComponent(q)}`);
+  /* filters above the products: category, brand, stock, order */
+  const [pf, setPf] = useState({ categoryId: "", brandId: "", status: "", sort: "" });
+  const pfActive = Object.values(pf).filter(Boolean).length;
+  const setFilter = (k) => (e) => { const v = e.target.value; setPf((x) => ({ ...x, [k]: v })); };
+  const productFilters = useApi("/api/products/filters");
+  const [sortBy, sortDir] = (pf.sort || "name:asc").split(":");
+  const products = useApi(`/api/products?${new URLSearchParams({ location: "default", q, categoryId: pf.categoryId, brandId: pf.brandId, status: pf.status, sort: sortBy, dir: sortDir })}`);
   const customers = useApi("/api/customers");
   const [cart, setCart] = useState([]);
   const [addVat, setAddVat] = useState(false);      // optional 5% VAT, shown in the cart total and the payment screen
@@ -318,6 +324,34 @@ function Register() {
           <button type="button" className="pos2__scan" onClick={() => { setNotice(null); setCamera(true); }}>
             <Icon name="barcode" /><span>{t("ui.pos.scan")}</span>
           </button>
+        </div>
+        <div className="pos2__filters">
+          {(productFilters.data?.categories || []).length > 0 && (
+            <select className={"pos2__filter" + (pf.categoryId ? " is-on" : "")} value={pf.categoryId} onChange={setFilter("categoryId")} aria-label={t("ui.common.category")}>
+              <option value="">{t("ui.products.allCategories")}</option>
+              {productFilters.data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
+          {(productFilters.data?.brands || []).length > 0 && (
+            <select className={"pos2__filter" + (pf.brandId ? " is-on" : "")} value={pf.brandId} onChange={setFilter("brandId")} aria-label={t("ui.products.brand")}>
+              <option value="">{t("ui.products.allBrands")}</option>
+              {productFilters.data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          )}
+          <select className={"pos2__filter" + (pf.status ? " is-on" : "")} value={pf.status} onChange={setFilter("status")} aria-label={t("ui.stock.stockStatus")}>
+            <option value="">{t("ui.pos.filters.allStock")}</option>
+            <option value="available">{t("ui.pos.filters.available")}</option>
+            <option value="low">{t("ui.stock.status.low")}</option>
+            <option value="out">{t("ui.stock.status.out")}</option>
+          </select>
+          <select className={"pos2__filter" + (pf.sort ? " is-on" : "")} value={pf.sort} onChange={setFilter("sort")} aria-label={t("ui.pos.filters.sort")}>
+            <option value="">{t("ui.pos.filters.byName")}</option>
+            <option value="price:asc">{t("ui.pos.filters.priceLow")}</option>
+            <option value="price:desc">{t("ui.pos.filters.priceHigh")}</option>
+            <option value="stock:desc">{t("ui.pos.filters.mostStock")}</option>
+            <option value="updated:desc">{t("ui.pos.filters.newest")}</option>
+          </select>
+          {pfActive > 0 && <button type="button" className="pos2__reset" onClick={() => setPf({ categoryId: "", brandId: "", status: "", sort: "" })}><Icon name="x" /><span>{t("ui.pos.filters.clear")}</span></button>}
         </div>
         {notice && <p className="form-status form-status--error" role="alert">{notice}</p>}
 

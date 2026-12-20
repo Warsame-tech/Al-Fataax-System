@@ -765,6 +765,7 @@ const en = {
     paymentHelp: "The payment is applied to the oldest unpaid documents first."
   },
   pos: {
+    filters: { allStock: "All stock", available: "In stock", sort: "Order", byName: "Name (A–Z)", priceLow: "Price: low → high", priceHigh: "Price: high → low", mostStock: "Most stock", newest: "Recently changed", clear: "Clear" },
     sellUnit: "Sell in", atPrice: "at {price}",
     title: "Point of sale", search: "Search product or scan barcode…", cart: "Cart", emptyCart: "Add products by searching or scanning.",
     walkIn: "Walk-in customer", received: "Amount received", change: "Change", creditPaid: "Paid now (optional)", paidWith: "Paid now with",
@@ -1770,6 +1771,7 @@ const so = {
     paymentHelp: "Lacagta waxaa marka hore la mariyaa dukumentiyada ugu da'da weyn ee aan la bixin."
   },
   pos: {
+    filters: { allStock: "Kayd kasta", available: "Kayd leh", sort: "Habee", byName: "Magac (A–Z)", priceLow: "Qiimaha: hoos → sare", priceHigh: "Qiimaha: sare → hoos", mostStock: "Kaydka ugu badan", newest: "Kuwa ugu dambeeyay", clear: "Nadiifi" },
     sellUnit: "Ku iibi", atPrice: "{price} kiiba",
     title: "Barta iibka", search: "Raadi alaab ama akhri baarkoodka…", cart: "Gaariga", emptyCart: "Ku dar alaab adigoo raadinaya ama akhrinaya.",
     walkIn: "Macmiil soo socod ah", received: "Lacagta la helay", change: "Haraaga la celinayo", creditPaid: "Hadda la bixiyay (ikhtiyaari)", paidWith: "Hadda lagu bixiyay",
