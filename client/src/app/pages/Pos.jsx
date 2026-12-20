@@ -315,16 +315,6 @@ function Register() {
 
       {/* ---------- right: search, scan, products ---------- */}
       <section className="pos2__right">
-        <div className="pos2__bar">
-          <Link className="pos2__home" to="/app" aria-label={t("app.dashboard")}><Icon name="grid" /></Link>
-          <div className="pos2__search">
-            <Icon name="search-glass" />
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ui.pos.filterPh")} aria-label={t("ui.pos.filterPh")} />
-          </div>
-          <button type="button" className="pos2__scan" onClick={() => { setNotice(null); setCamera(true); }}>
-            <Icon name="barcode" /><span>{t("ui.pos.scan")}</span>
-          </button>
-        </div>
         <div className="pos2__filters">
           {(productFilters.data?.categories || []).length > 0 && (
             <select className={"pos2__filter" + (pf.categoryId ? " is-on" : "")} value={pf.categoryId} onChange={setFilter("categoryId")} aria-label={t("ui.common.category")}>
@@ -352,6 +342,16 @@ function Register() {
             <option value="updated:desc">{t("ui.pos.filters.newest")}</option>
           </select>
           {pfActive > 0 && <button type="button" className="pos2__reset" onClick={() => setPf({ categoryId: "", brandId: "", status: "", sort: "" })}><Icon name="x" /><span>{t("ui.pos.filters.clear")}</span></button>}
+        </div>
+        <div className="pos2__bar">
+          <Link className="pos2__home" to="/app" aria-label={t("app.dashboard")}><Icon name="grid" /></Link>
+          <div className="pos2__search">
+            <Icon name="search-glass" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ui.pos.filterPh")} aria-label={t("ui.pos.filterPh")} />
+          </div>
+          <button type="button" className="pos2__scan" onClick={() => { setNotice(null); setCamera(true); }}>
+            <Icon name="barcode" /><span>{t("ui.pos.scan")}</span>
+          </button>
         </div>
         {notice && <p className="form-status form-status--error" role="alert">{notice}</p>}
 
