@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Icon from "../../components/Icon.jsx";
 import { useLanguage } from "../../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../../services/api.js";
@@ -92,12 +92,11 @@ function Register() {
   const [scanned, setScanned] = useState(null);     // shown briefly after a scan
   const [camera, setCamera] = useState(false);
   const [paying, setPaying] = useState(false);
-  // walk-in customer (no customer account): Sale completed → Receipt asks for their phone / name (optional) before the
-  // receipt opens; saved on the sale and the receipt, listed under Customers → Walk-in customers
+  // walk-in customer (no customer account): after Confirm order and before Sale completed, their phone / name are asked
+  // (optional); saved on the sale and the receipt, listed under Customers → Walk-in customers
   const [walkIn, setWalkIn] = useState({ name: "", phone: "" });
   const [askWalkIn, setAskWalkIn] = useState(false);
   const walkInSub = useSubmit();
-  const navigate = useNavigate();
   const [done, setDone] = useState(null);
   const codeRef = useRef(null);
   const scanTimer = useRef(null);
@@ -395,10 +394,10 @@ function Register() {
       {paying && (
         <PaymentModal cart={cart} subtotal={subtotal} customer={customer} addVat={addVat} setAddVat={setAddVat} priceBelowMin={belowMin}
           previewItems={cart.map((l) => ({ productId: l.product.id, qty: r4(l.qty * perOf(l)), lineTotal: r4(l.qty * priceOf(l, tier)) }))}
-          onClose={() => setPaying(false)} onDone={(result) => { setPaying(false); setDone(result); draft.finish(); }} />
+          onClose={() => setPaying(false)} onDone={(result) => { setPaying(false); setDone(result); if (!customer) setAskWalkIn(true); draft.finish(); }} />
       )}
 
-      {done && (
+      {done && !askWalkIn && (
         <Modal title={t("ui.pos.done")} onClose={reset}>
           <div className="sale-done">
             <span className="sale-done__icon"><Icon name="check" /></span>
@@ -406,9 +405,7 @@ function Register() {
             <p className="sale-done__total">{m(done.total)}</p>
             {done.change > 0 && <p>{t("ui.pos.change")}: <strong>{m(done.change)}</strong></p>}
             <div className="form-actions">
-              {customer
-                ? <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>
-                : <button type="button" className="btn btn--outline" onClick={() => setAskWalkIn(true)}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></button>}
+              <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>
               <button type="button" className="btn btn--primary" onClick={reset}><Icon name="plus" /><span>{t("ui.pos.newSale")}</span></button>
             </div>
           </div>
@@ -416,10 +413,10 @@ function Register() {
       )}
       {done && askWalkIn && (
         <WalkInStep value={walkIn} onChange={setWalkIn} busy={walkInSub.busy} error={walkInSub.formError}
-          onClose={() => setAskWalkIn(false)} onSkip={() => navigate(`/app/sales/${done.id}`)}
+          onClose={() => setAskWalkIn(false)} onSkip={() => setAskWalkIn(false)}
           onSave={async () => {
             const ok = await walkInSub.run(() => apiRequest(`/api/sales/${done.id}/walk-in`, { method: "PUT", body: { name: walkIn.name.trim(), phone: walkIn.phone.trim() } }));
-            if (ok) navigate(`/app/sales/${done.id}`);
+            if (ok) setAskWalkIn(false);
           }} />
       )}
     </div>
@@ -627,8 +624,8 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
 }
 
 /*
- * Sale completed → Receipt (no customer account on the sale): the walk-in customer's phone and name, both optional.
- * Saved on the sale and the receipt, and listed under Customers → Walk-in customers. Skip opens the receipt without them.
+ * Between Confirm order and Sale completed (no customer account on the sale): the walk-in customer's phone and name, both
+ * optional. Saved on the sale and the receipt, and listed under Customers → Walk-in customers. Skip goes on without them.
  */
 function WalkInStep({ value, onChange, busy, error, onSkip, onSave, onClose }) {
   const { t } = useLanguage();
