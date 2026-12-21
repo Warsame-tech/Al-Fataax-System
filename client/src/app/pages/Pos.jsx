@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Icon from "../../components/Icon.jsx";
 import { useLanguage } from "../../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../../services/api.js";
@@ -92,6 +92,12 @@ function Register() {
   const [scanned, setScanned] = useState(null);     // shown briefly after a scan
   const [camera, setCamera] = useState(false);
   const [paying, setPaying] = useState(false);
+  // walk-in customer (no customer account): Sale completed → Receipt asks for their phone / name (optional) before the
+  // receipt opens; saved on the sale and the receipt, listed under Customers → Walk-in customers
+  const [walkIn, setWalkIn] = useState({ name: "", phone: "" });
+  const [askWalkIn, setAskWalkIn] = useState(false);
+  const walkInSub = useSubmit();
+  const navigate = useNavigate();
   const [done, setDone] = useState(null);
   const codeRef = useRef(null);
   const scanTimer = useRef(null);
@@ -204,7 +210,7 @@ function Register() {
 
   const cartVat = vatOf(addVat, subtotal);
   const reset = () => {
-    setAddVat(false);
+    setAddVat(false); setWalkIn({ name: "", phone: "" }); setAskWalkIn(false);
     setCart([]); setActive(null); setCustomerId(""); setDone(null); setPaying(false); setScanned(null); setNotice(null); setCode("");
     products.reload(); codeRef.current?.focus();
   };
@@ -400,11 +406,21 @@ function Register() {
             <p className="sale-done__total">{m(done.total)}</p>
             {done.change > 0 && <p>{t("ui.pos.change")}: <strong>{m(done.change)}</strong></p>}
             <div className="form-actions">
-              <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>
+              {customer
+                ? <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>
+                : <button type="button" className="btn btn--outline" onClick={() => setAskWalkIn(true)}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></button>}
               <button type="button" className="btn btn--primary" onClick={reset}><Icon name="plus" /><span>{t("ui.pos.newSale")}</span></button>
             </div>
           </div>
         </Modal>
+      )}
+      {done && askWalkIn && (
+        <WalkInStep value={walkIn} onChange={setWalkIn} busy={walkInSub.busy} error={walkInSub.formError}
+          onClose={() => setAskWalkIn(false)} onSkip={() => navigate(`/app/sales/${done.id}`)}
+          onSave={async () => {
+            const ok = await walkInSub.run(() => apiRequest(`/api/sales/${done.id}/walk-in`, { method: "PUT", body: { name: walkIn.name.trim(), phone: walkIn.phone.trim() } }));
+            if (ok) navigate(`/app/sales/${done.id}`);
+          }} />
       )}
     </div>
   );
@@ -428,10 +444,6 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const [discount, setDiscount] = useState("");
   const [discMode, setDiscMode] = useState("percent"); // "percent" | "amount"
   const [payments, setPayments] = useState([]);    // [{ key, paymentMethodId, kind, label, amount }]
-  // walk-in customer (no customer chosen): after Confirm payment, phone / name are asked (optional) and kept on the sale and
-  // the receipt; they appear under Customers → Walk-in
-  const [walkIn, setWalkIn] = useState({ name: "", phone: "" });
-  const [askWalkIn, setAskWalkIn] = useState(false);
   // promotions running now (server works them out the same way when the sale is saved) and the discount rules
   const [promo, setPromo] = useState(null);
   const rules = useApi("/api/promotions/rules");
@@ -495,17 +507,11 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const setAmount = (key, v) => setPayments((list) => list.map((p) => (p.key === key ? { ...p, amount: v } : p)));
   const remove = (key) => setPayments((list) => list.filter((p) => p.key !== key));
 
-  const confirm = () => {
+  const confirm = async () => {
     if (belowCost) { setCostAlert(true); return; }
-    if (!customer) { setAskWalkIn(true); return; }
-    finish(null);
-  };
-  const finish = async (w) => {
-    setAskWalkIn(false);
     const body = {
       ...(submit ? {} : { items: saleItems(cart) }),
       customerId: customer?.id || null,
-      ...(!customer && w && (w.name.trim() || w.phone.trim()) ? { walkIn: { name: w.name.trim(), phone: w.phone.trim() } } : {}),
       discount: disc || 0,
       ...(approval ? { approvalToken: approval.token } : {}),
       ...(priceApproval ? { priceApprovalToken: priceApproval.token } : {}),
@@ -525,7 +531,6 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
             .map((i) => cart[i]?.product.name).filter(Boolean)}
           bill={costCheck.bill || sub.fieldErrors?.discount === "belowCost" || sub.fieldErrors?.payments === "paidBelowCost"} paid={paidLess > 0 || sub.fieldErrors?.payments === "paidBelowCost"} />
       )}
-      {askWalkIn && <WalkInStep value={walkIn} onChange={setWalkIn} busy={sub.busy} onSkip={() => finish(null)} onSave={() => finish(walkIn)} onClose={() => setAskWalkIn(false)} />}
       {askingPrice && <ManagerApproval what="price" onClose={() => setAskingPrice(false)} onApproved={(a) => { setPriceApproval(a); setAskingPrice(false); }} />}
       <div className="paybox">
         <div className="paybox__left">
@@ -622,16 +627,15 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
 }
 
 /*
- * After Confirm payment (no customer account chosen): the walk-in customer's phone and name, both optional.
- * Saved with the sale, printed on the receipt, and listed under Customers → Walk-in. Skip finishes the sale without them.
+ * Sale completed → Receipt (no customer account on the sale): the walk-in customer's phone and name, both optional.
+ * Saved on the sale and the receipt, and listed under Customers → Walk-in customers. Skip opens the receipt without them.
  */
-function WalkInStep({ value, onChange, busy, onSkip, onSave, onClose }) {
+function WalkInStep({ value, onChange, busy, error, onSkip, onSave, onClose }) {
   const { t } = useLanguage();
   const filled = value.name.trim() || value.phone.trim();
   return (
     <Modal title={t("ui.history.walkInStep")} onClose={onClose}>
       <form className="walkin-step" onSubmit={(e) => { e.preventDefault(); if (filled) onSave(); else onSkip(); }}>
-        <p className="modal__help">{t("ui.history.walkInHint")}</p>
         <div className="form-grid form-grid--2">
           <Field label={`${t("ui.history.walkInPhone")} ${t("ui.common.optional")}`}>
             <input className="input" type="tel" inputMode="tel" autoFocus value={value.phone} maxLength={30} placeholder="+252 …"
@@ -642,6 +646,7 @@ function WalkInStep({ value, onChange, busy, onSkip, onSave, onClose }) {
               onChange={(e) => onChange((w) => ({ ...w, name: e.target.value }))} />
           </Field>
         </div>
+        <FormError error={error} />
         <div className="form-actions">
           <button type="button" className="btn btn--outline" onClick={onSkip} disabled={busy}>{t("ui.history.walkInSkip")}</button>
           <button type="submit" className="btn btn--primary" disabled={busy || !filled}><Icon name="check" /><span>{t("ui.history.walkInSave")}</span></button>

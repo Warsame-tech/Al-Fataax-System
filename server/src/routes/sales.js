@@ -2,7 +2,7 @@ import { Router } from "express";
 import { pool } from "../config/db.js";
 import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
-import { ah, id, money, quantity, withTx, ensureOwned, badRequest, conflict, num, round2, METHODS, text, optText, range } from "../lib/http.js";
+import { ah, id, money, quantity, withTx, ensureOwned, badRequest, conflict, num, round2, METHODS, text, optText, range, HttpError } from "../lib/http.js";
 import { nextNumber, lockProducts, moveStock, moneyMove } from "../lib/ledger.js";
 import { methodForPayment } from "./paymentMethods.js";
 import { vatFor } from "../lib/vat.js";
@@ -394,6 +394,24 @@ router.get("/:id", requirePerm("sales.view"), ah(async (req, res) => {
       warranty: (() => { const w = wars.find((x) => x.product_id === i.product_id); return w ? { months: w.months, endDate: w.end_date, status: w.status } : null; })() })),
     payments: payments.map((p) => ({ amount: num(p.amount), method: p.method, label: p.pm_name ? (p.pm_number ? `${p.pm_name} (${p.pm_number})` : p.pm_name) : null, at: p.paid_at }))
   });
+}));
+
+/*
+ * PUT /api/sales/:id/walk-in { name, phone } — the walk-in customer of a finished sale (POS: Sale completed → Receipt asks
+ * for it before the receipt opens). Only for a sale without a customer account, by the cashier who made it (or a manager
+ * who can cancel sales); listed under Customers → Walk-in customers.
+ */
+router.put("/:id/walk-in", requirePerm("sales.create"), ah(async (req, res) => {
+  const bid = req.business.id;
+  const s = await ensureOwned(pool, "sales", id(req.params.id), bid);
+  if (req.branch?.filterId && s.branch_id && Number(s.branch_id) !== Number(req.branch.filterId)) throw new HttpError(404, "notFound");
+  if (s.user_id !== req.user.id && !can(req.user, "sales.cancel")) throw new HttpError(403, "forbidden");
+  if (s.customer_id) throw badRequest({ walkIn: "hasCustomer" });
+  if (s.status === "cancelled") throw conflict("alreadyCancelled");
+  const name = optText(req.body?.name, 120), phone = optText(req.body?.phone, 30);
+  await pool.query("UPDATE sales SET walkin_name = ?, walkin_phone = ? WHERE id = ? AND business_id = ?", [name, phone, s.id, bid]);
+  await audit(pool, { businessId: bid, userId: req.user.id, action: "sale.walkIn", entity: "sale", entityId: s.id, meta: { name, phone }, ip: req.ip });
+  res.json({ walkIn: name || phone ? { name: name || "", phone: phone || "" } : null });
 }));
 
 /* POST /api/sales/:id/cancel  { reason } — restores stock, refunds money received, keeps an audit record */

@@ -466,7 +466,7 @@ const en = {
     statuses: { paid: "Paid", partially_paid: "Partly paid", unpaid: "Unpaid", overdue: "Overdue", cancelled: "Cancelled", returned: "With returns" },
     empty: "No transactions match.", exportCsv: "Download CSV", showDetails: "Payments and returns",
     walkIn: "Walk-in customer (optional)", walkInName: "Name", walkInPhone: "Phone number", walkInHint: "Saved on the receipt and listed under Customers → Walk-in customers, with all their receipts. Both are optional.",
-    walkInStep: "Walk-in customer", walkInSkip: "Skip", walkInSave: "Save and finish",
+    walkInStep: "Save the customer as reference", walkInSkip: "Skip", walkInSave: "Save and finish",
     walkInTag: "Walk-in"
   },
   invEdit: {
@@ -1501,7 +1501,7 @@ const so = {
     statuses: { paid: "La bixiyay", partially_paid: "Qayb la bixiyay", unpaid: "Lama bixin", overdue: "Waqtigii dhaafay", cancelled: "La joojiyay", returned: "Celin leh" },
     empty: "Dhaqdhaqaaq u dhigma ma jiro.", exportCsv: "Soo deji CSV", showDetails: "Lacag-bixinta iyo celinta",
     walkIn: "Macmiil soo socod ah (ikhtiyaari)", walkInName: "Magaca", walkInPhone: "Lambarka taleefanka", walkInHint: "Waxaa lagu kaydiyaa rasiidka, waxaana lagu muujiyaa Macaamiisha → Macaamiil soo socod ah, oo ay la socdaan rasiidyadooda oo dhan. Labaduba waa ikhtiyaari.",
-    walkInStep: "Macmiil soo socod ah", walkInSkip: "Ka gudub", walkInSave: "Kaydi oo dhammee",
+    walkInStep: "Kaydi macmiilka si tixraac ah", walkInSkip: "Ka gudub", walkInSave: "Kaydi oo dhammee",
     walkInTag: "Soo socod"
   },
   invEdit: {
