@@ -20,7 +20,8 @@ export const PERMISSION_GROUPS = [
   // (with refunds of any overpayment) and cancel paid invoices with a refund; invoices.approveEdit: approve changes that need it
   { module: "invoices", perms: ["invoices.view", "invoices.create", "invoices.cancel", "payments.receive", "invoices.edit", "invoices.editPaid", "invoices.approveEdit"] },
   // costs.view / costs.edit: see and change cost prices (ordinary cashiers have neither)
-  { module: "products", perms: ["products.view", "products.edit", "costs.view", "costs.edit"] },
+  // products.delete: delete a product for good (only one never sold, bought, returned or transferred — others are archived)
+  { module: "products", perms: ["products.view", "products.edit", "products.delete", "costs.view", "costs.edit"] },
   { module: "stock", perms: ["stock.view", "stock.add", "stock.adjust", "stock.transfer", "stock.locations", "branches.transfer"] },
   { module: "customers", perms: ["customers.view", "customers.edit"] },
   { module: "suppliers", perms: ["suppliers.view", "suppliers.edit"] },
@@ -62,7 +63,7 @@ const LEGACY = {
   "prices.edit": OM, "prices.approve": OM,
   "invoices.view": ["manager", "cashier"], "invoices.create": ["manager", "cashier"], "invoices.cancel": OM, "payments.receive": ["manager", "cashier"],
   "invoices.edit": OM, "invoices.editPaid": ["owner"], "invoices.approveEdit": OM,
-  "products.view": ["manager", "cashier", "stockkeeper"], "products.edit": ["manager", "stockkeeper"],
+  "products.view": ["manager", "cashier", "stockkeeper"], "products.edit": ["manager", "stockkeeper"], "products.delete": [],
   "costs.view": ["manager", "stockkeeper"], "costs.edit": OM,
   "stock.view": ["manager", "stockkeeper"], "stock.add": ["manager", "stockkeeper"], "stock.adjust": OM, "stock.transfer": OM, "stock.locations": OM, "branches.transfer": [],
   "customers.view": ["manager", "cashier"], "customers.edit": ["manager", "cashier"],

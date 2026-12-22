@@ -165,6 +165,47 @@ const BUSINESS_PROCS = {
     DELETE FROM roles WHERE id = p_role_id AND business_id = p_business_id;
   END`,
 
+  /*
+   * a product deleted for good — only one never used in a business record (the app account has no DELETE right on
+   * products or stock: this is the only way). Refused (productHasHistory) if any sale, invoice, purchase, return,
+   * kitchen order, waste record, gold buy or warranty has it, a menu item's recipe uses it, or it has stock movements
+   * other than opening stock and corrections. Those go with it, with its batches, devices, rolls, barcodes and own recipe;
+   * its other variants are kept (the first one leads the group). The photo and the audit entry are the app's.
+   */
+  sp_product_delete: `(IN p_business_id INT UNSIGNED, IN p_product_id BIGINT UNSIGNED)
+  BEGIN
+    DECLARE v_lead BIGINT UNSIGNED DEFAULT NULL;
+    IF NOT EXISTS (SELECT 1 FROM products WHERE id = p_product_id AND business_id = p_business_id FOR UPDATE) THEN ${err("notFound")}; END IF;
+    IF EXISTS (SELECT 1 FROM sale_items WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM invoice_items WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM purchase_items WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM return_items WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM food_order_items WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM waste_records WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM gold_buys WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM warranties WHERE business_id = p_business_id AND product_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM recipe_lines rl JOIN recipes r ON r.id = rl.recipe_id WHERE r.business_id = p_business_id AND rl.ingredient_id = p_product_id)
+      OR EXISTS (SELECT 1 FROM stock_movements WHERE business_id = p_business_id AND product_id = p_product_id AND type NOT IN ('opening','adjustment','count'))
+    THEN ${err("productHasHistory")}; END IF;
+    DELETE smb FROM stock_movement_batches smb JOIN stock_movements m ON m.id = smb.movement_id WHERE m.business_id = p_business_id AND m.product_id = p_product_id;
+    DELETE FROM stock_movements WHERE business_id = p_business_id AND product_id = p_product_id;
+    DELETE de FROM device_events de JOIN devices d ON d.id = de.device_id WHERE d.business_id = p_business_id AND d.product_id = p_product_id;
+    DELETE FROM devices WHERE business_id = p_business_id AND product_id = p_product_id;
+    DELETE re FROM roll_events re JOIN fabric_rolls fr ON fr.id = re.roll_id WHERE fr.business_id = p_business_id AND fr.product_id = p_product_id;
+    DELETE FROM fabric_rolls WHERE business_id = p_business_id AND product_id = p_product_id ORDER BY id DESC;
+    DELETE FROM product_batches WHERE business_id = p_business_id AND product_id = p_product_id;
+    DELETE FROM product_stock WHERE business_id = p_business_id AND product_id = p_product_id;
+    DELETE FROM product_barcodes WHERE business_id = p_business_id AND product_id = p_product_id;
+    DELETE rl FROM recipe_lines rl JOIN recipes r ON r.id = rl.recipe_id WHERE r.business_id = p_business_id AND r.product_id = p_product_id;
+    DELETE FROM recipes WHERE business_id = p_business_id AND product_id = p_product_id;
+    SELECT MIN(id) INTO v_lead FROM products WHERE business_id = p_business_id AND variant_of = p_product_id;
+    IF v_lead IS NOT NULL THEN
+      UPDATE products SET variant_of = NULL WHERE id = v_lead AND business_id = p_business_id;
+      UPDATE products SET variant_of = v_lead WHERE business_id = p_business_id AND variant_of = p_product_id;
+    END IF;
+    DELETE FROM products WHERE id = p_product_id AND business_id = p_business_id;
+  END`,
+
   /* staff that still have an old fixed role name are linked to the starting role of that name */
   sp_roles_link_templates: `(IN p_business_id INT UNSIGNED)
   BEGIN

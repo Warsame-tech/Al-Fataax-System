@@ -2315,6 +2315,12 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .imp__card p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.45; }
 .imp__pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .imp__note { margin: 6px 0; color: var(--muted); font-size: .84rem; line-height: 1.45; }
+/* delete product: confirmation box */
+.del-product { display: grid; gap: 10px; max-width: 460px; }
+.del-product p { margin: 0; line-height: 1.5; }
+.del-product__head { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line, #e6e8ef); border-radius: 10px; }
+.del-product__warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: #fef3f2; color: #b42318; font-weight: 600; }
+.del-product__warn svg { flex: none; width: 18px; height: 18px; margin-top: 2px; }
 .imp__note .icon { width: 15px; height: 15px; vertical-align: -3px; }
 .imp__note--warn { color: #a35a12; background: #fff7ed; border: 1px solid #fbd9b0; border-radius: 8px; padding: 8px 10px; word-break: break-word; }
 .imp__err { margin-inline-start: 8px; color: var(--error-ink, #b42318); font-size: .84rem; }

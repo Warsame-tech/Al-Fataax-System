@@ -15,6 +15,7 @@ import { conflict } from "../lib/http.js";
 import { currentRates, weightPrice, netWeight } from "../lib/jewelry.js";
 import { ITEM_KINDS, viaRecipe, optionsOf } from "../lib/food.js";
 import { PRICE_EDIT, withoutCost } from "../lib/pricing.js";
+import { sp } from "../lib/procs.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -673,6 +674,62 @@ for (const [path, active] of [["archive", false], ["restore", true]]) {
     res.json({ code: "saved" });
   }));
 }
+
+/*
+ * Deleting a product for good (products.delete — the owner, or a role given it).
+ * Only a product that was never used in a business record: no sale, invoice, purchase, return, transfer,
+ * waste, kitchen order, gold buy, warranty, and not an ingredient of a menu item. Its opening stock and
+ * stock corrections (with their batches, devices and rolls), barcodes and own recipe go with it.
+ * A product with history can't be deleted (its receipts and reports would lose it): it is archived instead.
+ */
+const DELETE_FREE_MOVES = ["opening", "adjustment", "count"];
+async function deleteBlockers(db, bid, pid) {
+  const tables = { sales: "sale_items", invoices: "invoice_items", purchases: "purchase_items", returns: "return_items", orders: "food_order_items",
+    waste: "waste_records", goldBuys: "gold_buys", warranties: "warranties" };
+  const checks = Object.entries(tables).map(([key, t]) => [key, `SELECT EXISTS(SELECT 1 FROM ${t} WHERE business_id = ? AND product_id = ?) n`, [bid, pid]]);
+  checks.push(["recipes", "SELECT EXISTS(SELECT 1 FROM recipe_lines rl JOIN recipes r ON r.id = rl.recipe_id WHERE r.business_id = ? AND rl.ingredient_id = ?) n", [bid, pid]]);
+  checks.push(["stock", `SELECT EXISTS(SELECT 1 FROM stock_movements WHERE business_id = ? AND product_id = ? AND type NOT IN (${DELETE_FREE_MOVES.map(() => "?").join(",")})) n`, [bid, pid, ...DELETE_FREE_MOVES]]);
+  const found = [];
+  for (const [key, sql, args] of checks) {
+    try { if (Number((await db.query(sql, args))[0][0].n)) found.push(key); }
+    catch (err) { if (err?.code !== "ER_NO_SUCH_TABLE") throw err; }   // an older database without that table: nothing there
+  }
+  // sales, purchases … move stock too: "other stock records" only when nothing else explains it (a transfer, say)
+  return found.length > 1 ? found.filter((k) => k !== "stock") : found;
+}
+
+/* GET /api/products/:id/delete-check — can it be deleted, and what goes with it (for the confirmation box) */
+router.get("/:id/delete-check", requirePerm("products.delete"), ah(async (req, res) => {
+  const bid = req.business.id;
+  const p = await ensureOwned(pool, "products", id(req.params.id), bid);
+  const blockers = await deleteBlockers(pool, bid, p.id);
+  const [[v]] = await pool.query("SELECT COUNT(*) n FROM products WHERE business_id = ? AND variant_of = ?", [bid, p.id]);
+  res.json({ canDelete: blockers.length === 0, blockers, stock: num(p.stock_qty), unit: p.unit, isActive: Boolean(p.is_active), variants: Number(v.n) });
+}));
+
+/* DELETE /api/products/:id — the app asks for confirmation first */
+router.delete("/:id", requirePerm("products.delete"), ah(async (req, res) => {
+  const bid = req.business.id;
+  let image = null, name = "";
+  await withTx(async (conn) => {
+    const p = await ensureOwned(conn, "products", id(req.params.id), bid, true);
+    const blockers = await deleteBlockers(conn, bid, p.id);
+    if (blockers.length) throw new HttpError(409, "productHasHistory", null, { blockers });
+    name = p.name;
+    // the database procedure checks the history again and deletes the product with its opening stock, batches, devices,
+    // rolls, barcodes and own recipe (the app account itself can't delete products or stock)
+    await sp(conn, "sp_product_delete", [bid, p.id]);
+    // the photo, unless another product (a variant) uses the same one
+    if (p.image_path) {
+      const [[u]] = await conn.query("SELECT COUNT(*) n FROM products WHERE business_id = ? AND image_path = ?", [bid, p.image_path]);
+      if (!Number(u.n)) image = p.image_path;
+    }
+    await audit(conn, { businessId: bid, userId: req.user.id, action: "product.deleted", entity: "product", entityId: p.id,
+      meta: { name: p.name, sku: p.sku || null, barcode: p.barcode || null, stock: num(p.stock_qty), sellingPrice: num(p.selling_price) }, ip: req.ip });
+  });
+  if (image) await removeImage(image);
+  res.json({ code: "deleted", name });
+}));
 
 /* GET /api/products/:id/details — packaging barcodes, the variant group and the batches on hand */
 router.get("/:id/details", requirePerm("products.view"), ah(async (req, res) => {

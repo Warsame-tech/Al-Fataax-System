@@ -191,6 +191,11 @@ Money & reports, then Report center (client/src/app/PdfReports.jsx). Two categor
 * **Photos:** a picture in the Photo cell (or placed over the row), a web link, or a photo file chosen in the window. Chosen photos match the file name written in the Photo cell, or — when the cell is empty — the product name ("Red Shampoo.jpg" → product "Red Shampoo"); case, punctuation, spaces and the picture extension are ignored (`photoKey`). The Check step lists chosen photos that matched no row. Google Drive file share links are turned into the file's download address and Dropbox `dl=0` into `raw=1` (`shareLink`); a Drive folder link is refused with a warning, and a Drive file not shared as "Anyone with the link" gives `photo_drivePrivate`. Links are downloaded by the server: http / https only, public addresses only (every DNS answer checked; no local or private networks), 2 MB, PNG / JPG / WEBP, 10 s, 3 redirects.
 * The uploaded file is kept in memory for 30 minutes, for the user who sent it only. Up to 3,000 rows per file.
 
+## Archiving and deleting products
+
+* **Archive** (products.edit; row menu): the product is hidden from sales, purchases and stock entry; its history stays. Archived products are found with the status filter "Archived products" (or "All products") and come back with **Restore**.
+* **Delete** (permission `products.delete`: the owner, or a role the owner gives it; row menu): always asks for confirmation in a box. `GET /api/products/:id/delete-check` says first whether it can be deleted. Only a product never used in a business record can be — no sale, invoice, purchase, return, transfer, kitchen order, waste, gold buy, warranty, menu-item recipe. Its opening stock and stock corrections, batches, devices, rolls, barcodes and own recipe go with it; its other variants are kept (the first leads the group); the photo is removed unless a variant shares it; the activity log keeps `product.deleted` with its name, codes and stock. A product with history can't be deleted (409 `productHasHistory`): the box explains why and offers **Archive instead**. The delete itself is the database procedure `sp_product_delete` (docs/SECURITY.md), which checks the history again.
+
 ## Not done yet
 
 * Putting a business database on another MySQL server (the registry can hold host / port per business, but registering and

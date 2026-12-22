@@ -50,6 +50,7 @@ Business databases (central + each own database):
 | sp_user_set_role | staff role (never the owner's); role must belong to the business |
 | sp_user_set_branches | own branch + extra branches, all checked to belong to the business; owner always all branches |
 | sp_role_create, sp_role_update, sp_role_delete, sp_roles_link_templates | roles; permissions must be a JSON list and may **never** contain owner-only permissions; a role in use cannot be deleted |
+| sp_product_delete | the only way to delete a product (the app account has no DELETE on products or stock): refused (`productHasHistory`) if any sale, invoice, purchase, return, kitchen order, waste, gold buy, warranty or recipe uses it, or it has stock movements other than opening stock and corrections; those go with it (route: `DELETE /api/products/:id`, permission `products.delete`) |
 | sp_user_delete | deletes a staff account (never the owner): signed out, hidden, username freed; its past records keep its name |
 | sp_branch_delete | deletes a branch only when nothing was recorded in it and no staff work there; never the main branch |
 | sp_business_create, sp_business_update_profile, sp_business_set_logo, sp_business_set_status, sp_business_set_slug, sp_business_set_branch_limit, sp_business_sign_out_all, sp_business_sync | the business row: the business itself can change only its profile — never its status, slug, limits or sessions |

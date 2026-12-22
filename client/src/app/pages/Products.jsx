@@ -146,6 +146,7 @@ export default function Products() {
   const fieldLabels = useFieldLabels();
   const [settings, setSettings] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [deleting, setDeleting] = useState(null);   // product in the delete confirmation box
   const [filtersOpen, setFiltersOpen] = useState(false);   // phones: the drop-down filters hide behind one button
   const products = list.data?.products || [];
   const o = options.data || {};
@@ -326,8 +327,9 @@ export default function Products() {
                       { label: t("ui.rpt.productPdf"), icon: "printer", to: `/app/m/pdfReports?report=product_details&product=${p.id}` },
                       can("stock.adjust") && p.isActive && { label: t("ui.stock.adjust"), icon: "swap", to: `/app/m/stock?tab=adjust&product=${p.id}` },
                       can("products.edit") && groups && { label: t("ui.products.addVariant"), icon: "copy", onClick: () => setEditing(variantTemplate(p)) },
-                      can("products.edit") && { divider: true },
-                      can("products.edit") && { label: t(p.isActive ? "ui.products.archive" : "ui.products.restore"), icon: p.isActive ? "archive" : "archive-restore", danger: p.isActive, onClick: () => setStatus(p, p.isActive) }
+                      (can("products.edit") || can("products.delete")) && { divider: true },
+                      can("products.edit") && { label: t(p.isActive ? "ui.products.archive" : "ui.products.restore"), icon: p.isActive ? "archive" : "archive-restore", danger: p.isActive, onClick: () => setStatus(p, p.isActive) },
+                      can("products.delete") && { label: t("ui.products.del.action"), icon: "trash", danger: true, onClick: () => setDeleting(p) }
                     ]} />
                   </td>
                 </tr>
@@ -360,6 +362,9 @@ export default function Products() {
         onSaved={() => { setEditing(null); list.reload(); options.reload(); }} onOpen={(p) => setEditing(p)} />}
       {history && <HistoryModal product={history} lang={lang} onClose={() => setHistory(null)} />}
       {importing && <ProductImport onClose={() => setImporting(false)} onDone={() => { list.reload(); options.reload(); }} />}
+      {deleting && <DeleteProduct product={deleting} onClose={() => setDeleting(null)}
+        onArchive={can("products.edit") ? async () => { const p = deleting; setDeleting(null); await setStatus(p, true); } : null}
+        onDone={() => { setNotice(fill(t("ui.products.del.done"), { name: deleting.name })); setDeleting(null); list.reload(); options.reload(); }} />}
       {settings && <ProductSettings onClose={() => setSettings(false)} />}
       {specSettings && <SpecFieldsSettings onClose={() => setSpecSettings(false)} />}
       {lists && <ProductLists onClose={() => { setLists(false); options.reload(); }} />}
@@ -837,6 +842,53 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
  * Packaging structure (pharmacy): e.g. Carton → Box → Strip → tablet, with "Boxes per Carton", "Strips per Box",
  * "Tablets per Strip" and a calculator: Cartons × … = total tablets (updates as you type; it does not add stock).
  */
+/*
+ * Delete a product (products.delete). The server says first whether it can be deleted: a product never
+ * sold, bought, returned or transferred can; one with history can't, and archiving is offered instead.
+ * Deleting always asks for confirmation, for the owner too.
+ */
+function DeleteProduct({ product, onClose, onDone, onArchive }) {
+  const { t } = useLanguage();
+  const check = useApi(`/api/products/${product.id}/delete-check`);
+  const sub = useSubmit();
+  const c = check.data;
+  const name = product.name;
+  const remove = async () => {
+    const ok = await sub.run(() => apiRequest(`/api/products/${product.id}`, { method: "DELETE" }));
+    if (ok) onDone();
+    else check.reload();   // used meanwhile: show why
+  };
+  return (
+    <Modal title={t("ui.products.del.title")} onClose={onClose} footer={
+      <div className="form-actions">
+        <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button>
+        {c?.canDelete && <button type="button" className="btn btn--danger" disabled={sub.busy} onClick={remove}><Icon name="trash" /><span>{t("ui.products.del.button")}</span></button>}
+        {c && !c.canDelete && c.isActive && onArchive && <button type="button" className="btn btn--primary" onClick={onArchive}><Icon name="archive" /><span>{t("ui.products.del.archive")}</span></button>}
+      </div>
+    }>
+      <div className="del-product">
+        <div className="del-product__head">
+          <span className="prod-thumb">{product.imagePath ? <img src={fileUrl(product.imagePath)} alt="" /> : <Icon name="package" />}</span>
+          <div><strong>{name}</strong>{product.sku && <small className="cell-sub">{product.sku}</small>}</div>
+        </div>
+        {check.loading && !c ? <p className="muted">{t("ui.products.del.checking")}</p> : check.error ? <FormError error={check.error} /> : c?.canDelete ? (
+          <>
+            <p className="del-product__warn"><Icon name="alert" /> {fill(t("ui.products.del.confirm"), { name })}</p>
+            {c.stock !== 0 && <p>{fill(t("ui.products.del.stock"), { n: qty(c.stock), unit: unitName(t, c.unit) })}</p>}
+            {c.variants > 0 && <p className="muted">{fill(t("ui.products.del.variants"), { n: c.variants })}</p>}
+          </>
+        ) : c && (
+          <>
+            <p>{fill(t("ui.products.del.blocked"), { name, list: c.blockers.map((b) => t(`ui.products.del.blockers.${b}`)).join(", ") })}</p>
+            <p className="muted">{c.isActive ? t("ui.products.del.archiveInstead") : t("ui.products.del.archivedNote")}</p>
+          </>
+        )}
+        <FormError error={sub.formError} />
+      </div>
+    </Modal>
+  );
+}
+
 function PackagingEditor({ pack, setPack, unit, sellingPrice, errors }) {
   const { t, lang } = useLanguage();
   // English labels use plurals: "Boxes per Carton", "Tablets per Strip"
