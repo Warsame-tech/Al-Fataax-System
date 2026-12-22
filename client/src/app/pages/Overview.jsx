@@ -39,19 +39,42 @@ export default function Overview({ embedded = false }) {
 
   const d = state.data;
   const cur = d?.currency || business?.currency || "USD";
-  const m = (v) => money(v, cur, lang);
+  // the overview reads in whole cents ($46.88, not $46.8825); exact amounts stay in the reports
+  const m = (v) => money(Math.round(Number(v || 0) * 100) / 100, cur, lang);
   const k = d?.kpis;
 
-  const KPIS = k ? [
-    { id: "sales", icon: "chart-line", tone: "orange", value: k.salesTotal, hint: fill(t("app.kpi.salesHint"), { n: k.salesCount }) },
-    { id: "received", icon: "arrow-down-left", tone: "green", value: k.received, hint: t("app.kpi.receivedHint") },
-    { id: "gross", icon: "chart-line", tone: "blue", value: k.grossProfit, hint: t("app.kpi.grossHint") },
-    { id: "net", icon: "wallet", tone: "navy", value: k.netProfit, hint: t("app.kpi.netHint") },
-    { id: "cash", icon: "wallet", tone: "orange", value: k.cash, hint: t("app.kpi.balanceHint") },
-    { id: "bank", icon: "landmark", tone: "blue", value: k.bank, hint: t("app.kpi.balanceHint") },
-    { id: "receivables", icon: "users", tone: "green", value: k.receivables, hint: t("app.kpi.openHint") },
-    { id: "payables", icon: "truck", tone: "red", value: k.payables, hint: t("app.kpi.openHint") }
-  ] : [];
+  // two plain groups: what happened in the period, and where the money stands now
+  const FIGURES = k ? [
+    { id: "sales", value: k.salesTotal, hint: fill(t("app.kpi.salesHint"), { n: k.salesCount }) },
+    { id: "received", value: k.received, hint: t("app.kpi.receivedHint") },
+    { id: "gross", value: k.grossProfit, hint: t("app.kpi.grossHint"), signed: true },
+    { id: "net", value: k.netProfit, hint: t("app.kpi.netHint"), signed: true }
+  ] : null;
+  const BALANCES = k ? [
+    { id: "cash", value: k.cash, hint: t("app.kpi.balanceHint") },
+    { id: "bank", value: k.bank, hint: t("app.kpi.balanceHint") },
+    { id: "receivables", value: k.receivables, hint: t("app.kpi.openHint") },
+    { id: "payables", value: k.payables, hint: t("app.kpi.openHint") }
+  ] : null;
+  const periodName = period === "custom" && custom.from && custom.to ? `${date(custom.from, lang)} – ${date(custom.to, lang)}` : t(`app.period.${period}`);
+  const group = (title, sub, items) => (
+    <section className={"ov-group" + (state.status === "loading" ? " is-loading" : "")} aria-busy={state.status === "loading"}>
+      <h2 className="ov-group__title">{title}{sub && <span>{sub}</span>}</h2>
+      <div className="ov-stats">
+        {(items || Array.from({ length: 4 }, (_, i) => ({ id: `s${i}` }))).map((c) => (
+          <div key={c.id} className="ov-stat">
+            {items ? (
+              <>
+                <h3>{t(`app.kpi.${c.id}`)}</h3>
+                <p className={"ov-stat__value" + (c.signed && c.value < 0 ? " is-negative" : "")}>{m(c.value)}</p>
+                <p className="ov-stat__hint">{c.hint}</p>
+              </>
+            ) : <div className="ov-stat__skeleton" />}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 
   return (
     <div className={embedded ? "dash-overview" : "page"}>
@@ -80,39 +103,24 @@ export default function Overview({ embedded = false }) {
         </div>
       )}
 
-      {(!d || d.finance) && (
-        <section className={"dash-kpis" + (state.status === "loading" ? " is-loading" : "")} aria-busy={state.status === "loading"}>
-          {(KPIS.length ? KPIS : Array.from({ length: 8 }, (_, i) => ({ id: `s${i}` }))).map((c) => (
-            <article key={c.id} className={`kpi kpi--${c.tone || "orange"}`}>
-              {c.icon ? (
-                <>
-                  <div className="kpi__top">
-                    <span className="kpi__icon"><Icon name={c.icon} /></span>
-                    <h3>{t(`app.kpi.${c.id}`)}</h3>
-                  </div>
-                  <p className="kpi__value">{m(c.value)}</p>
-                  <p className="kpi__hint">{c.hint}</p>
-                </>
-              ) : <div className="kpi__skeleton" />}
-            </article>
-          ))}
-        </section>
-      )}
+      {(!d || d.finance) && group(t("app.sections.figures"), periodName, FIGURES)}
+      {(!d || d.finance) && group(t("app.sections.balances"), null, BALANCES)}
 
-      <section className="dash-panels">
+      <section className="ov-panels">
         {(!d || d.finance) && (
-          <article className="dash-card dash-card--wide">
-            <h2 className="dash-card__title"><Icon name="clock" />{t("app.sections.recent")}</h2>
-            {d && d.recent.length === 0 ? <p className="dash-empty">{t("app.empty.recent")}</p> : (
-              <ul className="activity">
+          <article className="ov-card ov-card--wide">
+            <h2 className="ov-card__title"><Icon name="clock" />{t("app.sections.recent")}</h2>
+            {d && d.recent.length === 0 ? <p className="ov-empty">{t("app.empty.recent")}</p> : (
+              <ul className="ov-list">
                 {(d?.recent || []).map((r, i) => (
-                  <li key={i} className={`activity__item activity__item--${r.kind}`}>
-                    <span className="activity__icon"><Icon name={KIND_ICON[r.kind] || "receipt"} /></span>
-                    <div className="activity__text">
+                  <li key={i} className="ov-row">
+                    <span className="ov-row__icon"><Icon name={KIND_ICON[r.kind] || "receipt"} /></span>
+                    <div className="ov-row__main">
                       <strong>{t(`app.kinds.${r.kind}`)}{r.ref ? ` · ${r.ref}` : ""}</strong>
                       <small>{date(r.at, lang, true)}</small>
                     </div>
-                    <span className={"activity__amount" + (MONEY_IN.has(r.kind) ? " is-in" : " is-out")}>{m(r.amount)}</span>
+                    {/* the sign says the direction: + money in, − money out */}
+                    <span className={"ov-row__amount" + (MONEY_IN.has(r.kind) ? "" : " is-out")}>{MONEY_IN.has(r.kind) ? "+" : "−"}{m(r.amount)}</span>
                   </li>
                 ))}
               </ul>
@@ -120,16 +128,18 @@ export default function Overview({ embedded = false }) {
           </article>
         )}
 
-        <article className="dash-card">
-          <h2 className="dash-card__title"><Icon name="alert" />{t("app.sections.lowStock")}</h2>
-          {d && d.lowStock.length === 0 ? <p className="dash-empty">{t("app.empty.lowStock")}</p> : (
-            <ul className="stock-list">
+        <article className="ov-card">
+          <h2 className="ov-card__title"><Icon name="alert" />{t("app.sections.lowStock")}{d?.lowStock?.length > 0 && <span className="ov-count">{d.lowStock.length}</span>}</h2>
+          {d && d.lowStock.length === 0 ? <p className="ov-empty">{t("app.empty.lowStock")}</p> : (
+            <ul className="ov-list">
               {(d?.lowStock || []).map((p) => (
-                <li key={p.id} className={p.qty <= 0 ? "is-out" : ""}>
-                  <span className="stock-list__name">{p.name}</span>
-                  <span className="stock-list__qty">
-                    {p.qty <= 0 ? t("app.stock.out") : fill(t("app.stock.left"), { qty: qty(p.qty), unit: p.unit })}
+                <li key={p.id} className="ov-row">
+                  <div className="ov-row__main">
+                    <strong>{p.name}</strong>
                     <small>{fill(t("app.stock.min"), { min: qty(p.min) })}</small>
+                  </div>
+                  <span className={"ov-row__qty" + (p.qty <= 0 ? " is-out" : "")}>
+                    {p.qty <= 0 ? t("app.stock.out") : fill(t("app.stock.left"), { qty: qty(p.qty), unit: p.unit })}
                   </span>
                 </li>
               ))}
@@ -137,15 +147,18 @@ export default function Overview({ embedded = false }) {
           )}
         </article>
 
-        <article className="dash-card">
-          <h2 className="dash-card__title"><Icon name="chart-line" />{t("app.sections.best")}</h2>
-          {d && d.bestSellers.length === 0 ? <p className="dash-empty">{t("app.empty.best")}</p> : (
-            <ol className="best-list">
+        <article className="ov-card">
+          <h2 className="ov-card__title"><Icon name="chart-line" />{t("app.sections.best")}</h2>
+          {d && d.bestSellers.length === 0 ? <p className="ov-empty">{t("app.empty.best")}</p> : (
+            <ol className="ov-list">
               {(d?.bestSellers || []).map((b, i) => (
-                <li key={b.id}>
-                  <span className="best-list__rank">{i + 1}</span>
-                  <span className="best-list__name">{b.name}<small>{fill(t("app.sold"), { qty: qty(b.qty) })}</small></span>
-                  <span className="best-list__rev">{m(b.revenue)}</span>
+                <li key={b.id} className="ov-row">
+                  <span className="ov-row__rank">{i + 1}</span>
+                  <div className="ov-row__main">
+                    <strong>{b.name}</strong>
+                    <small>{fill(t("app.sold"), { qty: qty(b.qty) })}</small>
+                  </div>
+                  <span className="ov-row__amount">{m(b.revenue)}</span>
                 </li>
               ))}
             </ol>

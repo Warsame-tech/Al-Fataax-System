@@ -311,6 +311,8 @@ const translations = {
       sections: {
         modules: "Your business",
         recent: "Recent activity",
+        figures: "Sales & profit",
+        balances: "Balances right now",
         lowStock: "Low-stock alerts",
         best: "Best-selling products"
       },
@@ -783,6 +785,8 @@ const translations = {
       sections: {
         modules: "Ganacsigaaga",
         recent: "Dhaqdhaqaaqa dhowaa",
+        figures: "Iibka & faa'iidada",
+        balances: "Haraaga hadda",
         lowStock: "Digniinta kaydka yar",
         best: "Alaabta ugu iibka badan"
       },

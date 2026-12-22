@@ -631,6 +631,54 @@
 .app-shell .kpi__value { margin-top: 8px; font-size: clamp(1.15rem, 1.6vw, 1.4rem); }
 .app-shell .dash-card { padding: 14px; }
 
+/* ---------- Business overview: plain white cards, grey labels, dark numbers; colour only where it means something ---------- */
+.dash-period--light .dash-period__tabs { background: #eef0f5; }
+.dash-period--light .dash-period__tabs button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px #e4e7ee; }
+.ov-group { display: grid; gap: 8px; transition: opacity .2s; }
+.ov-group.is-loading { opacity: .6; }
+.ov-group__title { display: flex; align-items: baseline; gap: 8px; font-size: .95rem; font-weight: 600; color: var(--ink); }
+.ov-group__title span { font-weight: 400; font-size: .85rem; color: var(--muted); }
+.ov-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #fff; border: 1px solid #e6e8ee; border-radius: 14px; }
+.ov-stat { min-width: 0; padding: 16px 18px; }
+.ov-stat + .ov-stat { border-inline-start: 1px solid #eef0f4; }
+.ov-stat h3 { font-size: .84rem; font-weight: 500; color: var(--muted); line-height: 1.3; }
+.ov-stat__value { margin-top: 6px; font-size: clamp(1.2rem, 1.7vw, 1.5rem); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ov-stat__value.is-negative { color: #b42318; }
+.ov-stat__hint { margin-top: 2px; font-size: .78rem; color: #8a90a2; }
+.ov-stat__skeleton { height: 64px; border-radius: 8px; background: linear-gradient(90deg, #f1f3f7, #f8f9fb, #f1f3f7); background-size: 200% 100%; animation: slogan-flow 1.2s linear infinite; }
+
+.ov-panels { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; align-items: start; }
+.ov-panels > * { min-width: 0; }
+.ov-card { padding: 16px 18px 8px; border-radius: 14px; background: #fff; border: 1px solid #e6e8ee; }
+.ov-card__title { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: .95rem; font-weight: 600; color: var(--ink); }
+.ov-card__title .icon { width: 16px; height: 16px; color: #8a90a2; }
+.ov-count { margin-inline-start: auto; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #f1f3f7; color: var(--ink-2, #3b4256); font-size: .76rem; font-weight: 600; text-align: center; }
+.ov-empty { padding: 16px 0 14px; color: var(--muted); font-size: .88rem; }
+.ov-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.ov-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
+.ov-row + .ov-row { border-top: 1px solid #f0f1f5; }
+.ov-row__icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: #f4f5f8; color: #6b7286; }
+.ov-row__icon .icon { width: 16px; height: 16px; }
+.ov-row__rank { flex: none; width: 18px; color: #8a90a2; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.ov-row__main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.ov-row__main strong { font-weight: 500; font-size: .92rem; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-row__main small { font-size: .78rem; color: #8a90a2; }
+.ov-row__amount { flex: none; font-weight: 600; font-size: .92rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ov-row__amount.is-out { color: #6b7286; font-weight: 500; }
+.ov-row__qty { flex: none; font-size: .86rem; font-weight: 500; color: var(--ink); white-space: nowrap; }
+.ov-row__qty.is-out { color: #b42318; }
+@media (max-width: 1100px) {
+  .ov-panels { grid-template-columns: 1fr 1fr; }
+  .ov-card--wide { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .ov-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-stat:nth-child(3) { border-inline-start: 0; }
+  .ov-stat:nth-child(n+3) { border-top: 1px solid #eef0f4; }
+  .ov-stat { padding: 13px 14px; }
+  .ov-panels { grid-template-columns: 1fr; }
+}
+
 /* ---------- payment screen: discount box (number + % / $ switch) and plain method list ---------- */
 .disc-box { display: inline-flex; align-items: stretch; overflow: hidden; border: 2px solid var(--navy); border-radius: 10px; background: #fff; }
 .disc-box input { width: 70px; min-height: 34px; padding: 4px 8px; border: 0; font: inherit; font-size: .95rem; }
