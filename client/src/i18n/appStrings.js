@@ -425,7 +425,9 @@ const en = {
     templateTitle: "1. Fill in the template", templateText: "An Excel file with a column for every field of your product form, and Photo. One product per row; orange columns are required.",
     fileTitle: "2. Choose your file", fileText: "The filled template, or a file exported from another system (.xlsx or .csv). You will match its columns next.",
     chooseFile: "Choose file", reading: "Reading…", choosePhotos: "Choose photos", photosChosen: "{n} photos", picturesFound: "{n} pictures in the file",
-    photoText: "Photo: a picture placed in the cell, a web link (https://…), or the file name of a photo you choose here.",
+    photoText: "Photos: choose them here, named like their products (\"Red Shampoo.jpg\" goes to the product \"Red Shampoo\"), or written by file name in the Photo column. A picture in the cell or a web link (Google Drive shared as \"Anyone with the link\") works too.",
+    checkPhotos: "{n} products will get a photo.", checkLinks: "{n} photos will be downloaded from links when importing.",
+    unusedPhotos: "{n} chosen photos match no product (rename them like the product, or write their names in the Photo column): {names}",
     rows: "{n} rows", matchText: "Check which product field each column of your file goes to. Columns set to \"Don't import\" are left out.",
     yourColumn: "Column in your file", example: "Example", field: "Product field", column: "column", skip: "Don't import",
     needs: "Required: match a column to {fields}.", photosSkipped: "{n} photos were left out (not PNG / JPG / WEBP, or over 2 MB): {names}",
@@ -436,7 +438,10 @@ const en = {
     warn: {
       photo_notFound: "no photo named \"{value}\" was chosen (saved without a photo)", photo_badLink: "the photo link is not valid", photo_blockedAddress: "this photo link is not allowed",
       photo_tooBig: "the photo is over 2 MB (saved without a photo)", photo_notImage: "the photo is not PNG, JPG or WEBP", photo_timeout: "the photo link did not answer",
-      photo_failed: "the photo could not be downloaded", supplierNotFound: "no supplier named \"{value}\" (saved without a supplier)"
+      photo_failed: "the photo could not be downloaded",
+      photo_driveFolder: "this is a Google Drive folder link: use the link of each photo, or choose the photos when importing",
+      photo_drivePrivate: "the Google Drive photo is not shared: in Drive choose Share → \"Anyone with the link\"",
+      supplierNotFound: "no supplier named \"{value}\" (saved without a supplier)"
     }
   },
   bulk: {
@@ -1460,7 +1465,9 @@ const so = {
     templateTitle: "1. Buuxi template-ka", templateText: "Fayl Excel ah oo tiir u leh meel kasta oo foomka alaabta ah, iyo Sawir. Alaab kasta hal saf; tiirarka oranjiga ah waa qasab.",
     fileTitle: "2. Dooro faylkaaga", fileText: "Template-ka la buuxiyay, ama fayl laga soo saaray nidaam kale (.xlsx ama .csv). Marka xigta ayaad tiirarkiisa isku xiri doontaa.",
     chooseFile: "Dooro fayl", reading: "Waa la akhrinayaa…", choosePhotos: "Dooro sawirro", photosChosen: "{n} sawir", picturesFound: "{n} sawir oo faylka ku jira",
-    photoText: "Sawir: sawir unugga dhexdiisa ah, link (https://…), ama magaca faylka sawir aad halkan ka dooranayso.",
+    photoText: "Sawirrada: halkan ka dooro, iyagoo loogu magac daray alaabtooda (\"Shampoo Cas.jpg\" waxay aadaysaa alaabta \"Shampoo Cas\"), ama magaca faylka ku qor tiirka Sawirka. Sawir unugga ku jira ama link (Google Drive oo la wadaagay \"Anyone with the link\") sidoo kale waa shaqeeyaan.",
+    checkPhotos: "{n} alaab ayaa sawir yeelanaya.", checkLinks: "{n} sawir ayaa link-yada laga soo dejin doonaa marka la soo geliyo.",
+    unusedPhotos: "{n} sawir oo la doortay alaab kuma beegna (u bixi magaca alaabta, ama magacooda ku qor tiirka Sawirka): {names}",
     rows: "{n} saf", matchText: "Hubi tiir kasta oo faylkaaga ah meesha alaabta uu aado. Tiirarka \"Ha soo gelin\" waa laga tagayaa.",
     yourColumn: "Tiirka faylkaaga", example: "Tusaale", field: "Meesha alaabta", column: "tiir", skip: "Ha soo gelin",
     needs: "Qasab: tiir ku xir {fields}.", photosSkipped: "{n} sawir waa laga tagay (ma aha PNG / JPG / WEBP, ama ka badan 2 MB): {names}",
@@ -1471,7 +1478,10 @@ const so = {
     warn: {
       photo_notFound: "lama dooran sawir magaciisu yahay \"{value}\" (sawir la'aan ayaa loo kaydiyay)", photo_badLink: "link-ga sawirku sax ma aha", photo_blockedAddress: "link-gan sawirka lama oggola",
       photo_tooBig: "sawirku wuu ka badan yahay 2 MB (sawir la'aan ayaa loo kaydiyay)", photo_notImage: "sawirku ma aha PNG, JPG ama WEBP", photo_timeout: "link-ga sawirku ma jawaabin",
-      photo_failed: "sawirka lama soo dejin karin", supplierNotFound: "ma jiro alaab-qeybiye la yiraahdo \"{value}\" (alaab-qeybiye la'aan ayaa loo kaydiyay)"
+      photo_failed: "sawirka lama soo dejin karin",
+      photo_driveFolder: "kani waa link gal (folder) Google Drive ah: isticmaal link-ga sawir kasta, ama dooro sawirrada marka aad soo gelinayso",
+      photo_drivePrivate: "sawirka Google Drive lama wadaagin: Drive-ka dooro Share → \"Anyone with the link\"",
+      supplierNotFound: "ma jiro alaab-qeybiye la yiraahdo \"{value}\" (alaab-qeybiye la'aan ayaa loo kaydiyay)"
     }
   },
   bulk: {

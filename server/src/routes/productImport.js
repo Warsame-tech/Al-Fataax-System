@@ -7,7 +7,7 @@ import { ah, badRequest, text, withTx, HttpError } from "../lib/http.js";
 import { saveImage, imageType, MAX_IMAGE_BYTES } from "../lib/files.js";
 import { readXlsx, readCsv } from "../lib/xlsx.js";
 import {
-  importFields, suggestMapping, rowToBody, buildTemplate, readLabels, saveSession, getSession, dropSession, fetchImage
+  importFields, suggestMapping, rowToBody, buildTemplate, readLabels, saveSession, getSession, dropSession, fetchImage, photoKey, shareLink
 } from "../lib/productImport.js";
 import { prepareProduct, insertProduct } from "./products.js";
 
@@ -17,7 +17,7 @@ import { prepareProduct, insertProduct } from "./products.js";
  *   GET  /api/product-import/fields                    the fields a column can be matched to
  *   POST /api/product-import/read     multipart file    reads the file (our template or another system's export) →
  *                                                       { token, headers, sample, rows, mapping (guessed), pictures }
- *   POST /api/product-import/photos   multipart photos  photos whose file names are written in the Photo column
+ *   POST /api/product-import/photos   multipart photos  photos matched by name: to the Photo column, or to the product name
  *   POST /api/product-import/check    { token, mapping }  every row tried, nothing saved          } run in the background:
  *   POST /api/product-import/run      { token, mapping }  rows without errors are saved           } GET /status?token= polls
  * A row with an error is skipped (with its reason); the others are saved. Opening stock needs stock.add.
@@ -107,12 +107,15 @@ router.post("/photos", requirePerm("products.edit"), photoUpload.array("photos",
   const s = session(req, req.body?.token);
   const skipped = [];
   for (const f of req.files || []) {
-    const name = String(f.originalname || "").toLowerCase().trim();
-    if (f.size > MAX_IMAGE_BYTES) { skipped.push({ name: f.originalname, reason: "tooBig" }); continue; }
-    if (!imageType(f.buffer)) { skipped.push({ name: f.originalname, reason: "notImage" }); continue; }
-    if (s.photoBytes + f.size > MAX_PHOTO_BYTES) { skipped.push({ name: f.originalname, reason: "tooMany" }); continue; }
-    s.photos.set(name, f.buffer);
-    s.photoBytes += f.size;
+    const name = String(f.originalname || "").replace(/^.*[\\/]/, "").trim();
+    const key = photoKey(name);
+    if (!key) { skipped.push({ name, reason: "notImage" }); continue; }
+    if (f.size > MAX_IMAGE_BYTES) { skipped.push({ name, reason: "tooBig" }); continue; }
+    if (!imageType(f.buffer)) { skipped.push({ name, reason: "notImage" }); continue; }
+    const before = s.photos.get(key);
+    if (s.photoBytes - (before?.buf.length || 0) + f.size > MAX_PHOTO_BYTES) { skipped.push({ name, reason: "tooMany" }); continue; }
+    s.photos.set(key, { name, buf: f.buffer });
+    s.photoBytes += f.size - (before?.buf.length || 0);
   }
   res.json({ photos: s.photos.size, skipped });
 }));
@@ -133,20 +136,27 @@ function readMapping(raw, headers, fields) {
   return out;
 }
 
-const fileKey = (v) => String(v || "").toLowerCase().trim().replace(/^.*[\\/]/, "");
-/* where a row's photo comes from: a picture in the file, an uploaded photo (file name) or a web link */
-function photoSource(s, row, mapping, value) {
+/*
+ * where a row's photo comes from, in this order:
+ *   1. a picture in the file (in the Photo cell, or anywhere in the row when no column is matched to Photo)
+ *   2. the Photo cell: a web link (Google Drive / Dropbox share links work too) or the name of a chosen photo
+ *   3. a chosen photo named like the product ("Red Shampoo.jpg" for the product "Red Shampoo")
+ */
+function photoSource(s, row, mapping, value, productName) {
   const pics = s.pictures.get(row.line);
   const photoCol = Object.entries(mapping).find(([, k]) => k === "image")?.[0];
   if (pics) {
     const buf = photoCol !== undefined && pics.has(Number(photoCol)) ? pics.get(Number(photoCol)) : photoCol === undefined || !value ? [...pics.values()][0] : null;
     if (buf) return { buf };
   }
-  if (!value) return null;
-  if (/^https?:\/\//i.test(value)) return { url: value };
-  const name = fileKey(value);
-  const found = s.photos.get(name) || [...s.photos.entries()].find(([n]) => n.replace(/\.[a-z0-9]+$/, "") === name.replace(/\.[a-z0-9]+$/, ""))?.[1];
-  return found ? { buf: found } : { missing: value };
+  if (value && /^https?:\/\//i.test(value)) {
+    const link = shareLink(value);
+    return link.bad ? { bad: link.bad } : { url: link.url, drive: link.drive };
+  }
+  const chosen = (v) => { const k = photoKey(String(v || "").replace(/^.*[\\/]/, "")); return k ? s.photos.get(k) : null; };
+  const found = (value && chosen(value)) || chosen(productName);
+  if (found) return { buf: found.buf, key: photoKey(found.name) };
+  return value ? { missing: value } : null;
 }
 
 async function mapLimit(items, n, fn) {
@@ -169,19 +179,27 @@ async function processRows(req, s, mapping, { save }) {
   const job = s.job;
   const prepared = s.rows.map((row) => {
     const { body, image, supplier } = rowToBody(row.cells, mapping, fields);
-    return { row, body, image, supplier, src: photoSource(s, row, mapping, image), warnings: [] };
+    return { row, body, image, supplier, src: photoSource(s, row, mapping, image, body.name), warnings: [] };
   });
+  // chosen photos that no row uses (name not like any product or Photo cell): listed so they can be renamed
+  const used = new Set(prepared.map((p) => p.src?.key).filter(Boolean));
+  const unusedPhotos = [...s.photos].filter(([k]) => !used.has(k)).map(([, v]) => v.name);
   // photos from web links: downloaded before the transaction (6 at a time)
   if (save) {
     const links = prepared.filter((p) => p.src?.url);
     job.phase = "photos"; job.total = links.length; job.done = 0;
     await mapLimit(links, 6, async (p) => {
-      try { p.src = { buf: await fetchImage(p.src.url) }; } catch (e) { p.warnings.push({ field: "image", code: `photo_${e.message}` }); p.src = null; }
+      try { p.src = { buf: await fetchImage(p.src.url) }; } catch (e) {
+        // a Drive file that is not shared with "Anyone with the link" answers with a sign-in page
+        const code = p.src.drive && ["notImage", "notFound"].includes(e.message) ? "drivePrivate" : e.message;
+        p.warnings.push({ field: "image", code: `photo_${code}` }); p.src = null;
+      }
       job.done++;
     });
   }
   for (const p of prepared) {
     if (p.src?.missing) { p.warnings.push({ field: "image", code: "photo_notFound", value: p.src.missing.slice(0, 80) }); p.src = null; }
+    else if (p.src?.bad) { p.warnings.push({ field: "image", code: `photo_${p.src.bad}` }); p.src = null; }
     else if (p.src?.buf && (p.src.buf.length > MAX_IMAGE_BYTES || !imageType(p.src.buf))) {
       p.warnings.push({ field: "image", code: p.src.buf.length > MAX_IMAGE_BYTES ? "photo_tooBig" : "photo_notImage" }); p.src = null;
     }
@@ -238,6 +256,8 @@ async function processRows(req, s, mapping, { save }) {
   return {
     rows: results.length, ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, created: save ? created : 0,
     photos: results.filter((r) => r.ok && r.photo).length,
+    links: save ? 0 : results.filter((r, i) => r.ok && prepared[i]?.src?.url).length,
+    unusedPhotos: unusedPhotos.slice(0, 50), unusedCount: unusedPhotos.length,
     problems: results.filter((r) => !r.ok || r.warnings.length).slice(0, 500)
   };
 }

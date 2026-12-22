@@ -9,7 +9,7 @@ import { useProfile } from "./profile.js";
 /*
  * Products → Import & export → Import products.
  *   1 File     download the Excel template (this business's product fields + Photo), or choose any .xlsx / .csv
- *              (also an export from another system); photos can be chosen too (matched by the file names in the Photo column)
+ *              (also an export from another system); photos can be chosen too (matched by name to the Photo column, or to the product name)
  *   2 Columns  each column of the file is matched to a product field (guessed from the column names; the person checks it)
  *   3 Check    every row is tried without saving: rows with a problem are listed with the reason
  *   4 Import   the rows without problems are saved (a row with a problem is skipped)
@@ -275,6 +275,9 @@ export default function ProductImport({ onClose, onDone }) {
                 <div className={`imp__total${checked.failed ? " imp__total--bad" : ""}`}><b>{checked.failed}</b><span>{t("ui.imp.withProblems")}</span></div>
               </div>
               {checked.failed > 0 && <p className="imp__note">{t("ui.imp.fixText")}</p>}
+              {checked.photos > 0 && <p className="imp__note"><Icon name="image" /> {fill(t("ui.imp.checkPhotos"), { n: checked.photos })}</p>}
+              {checked.links > 0 && <p className="imp__note">{fill(t("ui.imp.checkLinks"), { n: checked.links })}</p>}
+              {checked.unusedCount > 0 && <p className="imp__note imp__note--warn">{fill(t("ui.imp.unusedPhotos"), { n: checked.unusedCount, names: checked.unusedPhotos.slice(0, 8).join(", ") + (checked.unusedCount > 8 ? ", …" : "") })}</p>}
               <Problems list={checked.problems} />
             </>
           )}

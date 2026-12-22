@@ -192,7 +192,8 @@ export function buildTemplate(profile, { lang = "en", categories = [], units = n
     ["Sida loo buuxiyo"],
     ["1. Ku qor alaab kasta hal saf (row) xaashida \"Products\". Ha beddelin magacyada tiirarka (safka 1aad)."],
     ["2. Tiirarka oranjiga ah waa qasab: Magaca alaabta iyo Qiimaha tafaariiqda. Kuwa kale waa ikhtiyaari."],
-    ["3. Sawirka: geli sawir unugga (Insert → Pictures → Place in Cell), ama qor link (https://…), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
+    ["3. Sawirka: geli sawir unugga (Insert → Pictures → Place in Cell), ama qor link (https://…, link Google Drive oo la wadaagay \"Anyone with the link\" waa shaqeynayaa), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
+    ["   Sida ugu fudud: sawir kasta u bixi magaca alaabtiisa (tusaale \"Shampoo Cas.jpg\" alaabta \"Shampoo Cas\"), tiirka Sawirka banaan u daa, kadibna marka aad soo dejinayso dooro dhammaan sawirrada. Si toos ah ayay isugu xirmayaan."],
     ["4. Kaydka furitaanka: tirada aad hadda haysato (ikhtiyaari)."],
     ["5. Qaybaha iyo summadaha cusub si toos ah ayaa loo abuurayaa."],
     ["6. Kaydi faylka (.xlsx), kadibna Alaabta → Soo dejin & dhoofin → Soo deji alaab."]
@@ -200,7 +201,8 @@ export function buildTemplate(profile, { lang = "en", categories = [], units = n
     ["How to fill this template"],
     ["1. One product per row on the \"Products\" sheet. Do not change the column names (row 1)."],
     ["2. Orange columns are required: Product name and Retail price. All others are optional."],
-    ["3. Photo: put a picture in the cell (Insert → Pictures → Place in Cell), or a web link (https://…), or the file name of a photo you will choose when importing."],
+    ["3. Photo: put a picture in the cell (Insert → Pictures → Place in Cell), or a web link (https://…; a Google Drive link shared as \"Anyone with the link\" works), or the file name of a photo you will choose when importing."],
+    ["   Easiest: name each photo after its product (for example \"Red Shampoo.jpg\" for the product \"Red Shampoo\"), leave the Photo column empty, and choose all the photos when importing. They are matched by name."],
     ["4. Opening stock: the quantity you have now (optional)."],
     ["5. New categories and brands are created automatically."],
     ["6. Save the file (.xlsx), then Products → Import & export → Import products."]
@@ -232,6 +234,41 @@ export function getSession(token, businessId, userId) {
 }
 export const dropSession = (token) => SESSIONS.delete(String(token || ""));
 
+/* ---------------- chosen photos: matched by name ---------------- */
+/**
+ * the part of a photo's name (or a product's name) used for matching: no picture extension, no case, no
+ * punctuation or spacing — "Red-Shampoo.JPG", "red_shampoo.png" and the product "Red Shampoo" all give "red shampoo".
+ * (A dot in a product name like "Shampoo 2.5L" is kept apart from the extension.)
+ */
+export function photoKey(v) {
+  return String(v || "").normalize("NFKC").trim()
+    .replace(/\.(jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|tiff?)$/i, "")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/**
+ * share links of photo services turned into the photo itself:
+ *   Google Drive  drive.google.com/file/d/<id>/view · open?id=<id> · uc?id=<id>  → the file's download address
+ *   Dropbox       ?dl=0 → ?raw=1
+ * A Drive folder link holds many photos and cannot be used for one product: { bad: "driveFolder" }.
+ */
+export function shareLink(value) {
+  let u;
+  try { u = new URL(String(value).trim()); } catch { return { url: value }; }
+  const host = u.hostname.toLowerCase();
+  if (host === "drive.google.com" || host === "docs.google.com") {
+    if (/\/folders\//.test(u.pathname) || u.pathname.startsWith("/drive/")) return { bad: "driveFolder" };
+    const id = u.pathname.match(/\/(?:file\/)?d\/([\w-]{10,})/)?.[1] || u.searchParams.get("id");
+    if (id && /^[\w-]{10,}$/.test(id)) return { url: `https://drive.google.com/uc?export=download&id=${id}`, drive: true };
+    return { url: u.toString(), drive: true };
+  }
+  if (host === "www.dropbox.com" || host === "dropbox.com") {
+    u.searchParams.delete("dl"); u.searchParams.set("raw", "1");
+    return { url: u.toString() };
+  }
+  return { url: u.toString() };
+}
+
 /* ---------------- photos from web links ---------------- */
 /* only public addresses: no localhost, private networks, link-local / metadata addresses */
 function publicIp(ip) {
@@ -243,11 +280,13 @@ function publicIp(ip) {
   if (v.startsWith("::ffff:")) return publicIp(v.slice(7));
   return !(v === "::" || v === "::1" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb") || v.startsWith("ff"));
 }
+/* Node asks with { all: true } (it tries IPv4 and IPv6) and then expects a list back; every address must be public */
 function safeLookup(host, opts, cb) {
-  dns.lookup(host, { ...opts, all: false }, (err, address, family) => {
+  const all = Boolean(opts?.all);
+  dns.lookup(host, { ...opts, all: true }, (err, list) => {
     if (err) return cb(err);
-    if (!publicIp(address)) return cb(Object.assign(new Error("blockedAddress"), { code: "blockedAddress" }));
-    cb(null, address, family);
+    if (!list.length || list.some((a) => !publicIp(a.address))) return cb(Object.assign(new Error("blockedAddress"), { code: "blockedAddress" }));
+    if (all) cb(null, list); else cb(null, list[0].address, list[0].family);
   });
 }
 /** downloads one image (http/https, public address, ≤ 2 MB, PNG/JPG/WEBP); follows up to 3 redirects. Returns a Buffer or throws. */

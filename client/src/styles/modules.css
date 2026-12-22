@@ -2315,6 +2315,8 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .imp__card p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.45; }
 .imp__pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .imp__note { margin: 6px 0; color: var(--muted); font-size: .84rem; line-height: 1.45; }
+.imp__note .icon { width: 15px; height: 15px; vertical-align: -3px; }
+.imp__note--warn { color: #a35a12; background: #fff7ed; border: 1px solid #fbd9b0; border-radius: 8px; padding: 8px 10px; word-break: break-word; }
 .imp__err { margin-inline-start: 8px; color: var(--error-ink, #b42318); font-size: .84rem; }
 .imp__summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 4px; color: var(--ink); font-size: .9rem; }
 .imp__summary svg { width: 16px; height: 16px; color: var(--blue); }
