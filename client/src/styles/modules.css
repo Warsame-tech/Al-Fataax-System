@@ -649,6 +649,12 @@
 .group-sections .group-section--tinted .group-links li + li { border-top-color: color-mix(in srgb, var(--tile) 14%, #fff); }
 .group-sections .group-section--tinted .group-link:hover { background: color-mix(in srgb, var(--tile) 11%, #fff); }
 .group-sections .group-section--tinted .group-link__badge { border-color: color-mix(in srgb, var(--tile) 22%, #fff); }
+/* a card with one module (e.g. Accounting): the whole card is its link, the empty space included */
+.group-sections .group-section--tinted { display: flex; flex-direction: column; }
+.group-sections .group-section--tinted .group-links { flex: 1; display: flex; flex-direction: column; }
+.group-sections .group-section--tinted .group-links li:only-child { flex: 1; display: flex; }
+.group-sections .group-section--tinted .group-links li:only-child .group-link { flex: 1; align-items: flex-start; }
+.group-sections .group-section--tinted .group-links li:only-child .group-link__text { min-height: 40px; justify-content: center; }
 @media (max-width: 600px) {
   .group-sections .group-link { min-height: 60px; padding: 10px 16px; }
   .group-sections .group-link__text strong { font-size: 1.05rem; }
