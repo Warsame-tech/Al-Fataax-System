@@ -44,8 +44,8 @@ export function GroupPage() {
           const items = sec.modules.map((mid) => g.items.find((m) => m.id === mid)).filter(Boolean);
           if (!items.length) return null;
           return (
-            <section key={sec.id} className="group-section" aria-labelledby={`gs-${sec.id}`}>
-              <h2 id={`gs-${sec.id}`} className="group-section__title">{t(`app.groups.sections.${sec.id}`)}</h2>
+            // no title row: each section is a lightly coloured card (the colour of its first module)
+            <section key={sec.id} className="group-section group-section--tinted" aria-label={t(`app.groups.sections.${sec.id}`)} style={{ "--tile": items[0].color }}>
               <ul className="group-links">
                 {items.map((mod) => (
                   <li key={mod.id}>
@@ -53,7 +53,6 @@ export function GroupPage() {
                       <span className="group-link__badge"><Icon name={mod.icon} className="group-link__icon" /></span>
                       <span className="group-link__text"><strong>{t(`app.modules.${mod.id}`)}</strong></span>
                       <Kbd combo={moduleKey(mod.id)} className="group-link__kbd" />
-                      <Icon name="chevron-right" className="group-link__go" />
                     </Link>
                   </li>
                 ))}
