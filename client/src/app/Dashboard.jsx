@@ -38,7 +38,7 @@ export function GroupPage() {
   return (
     <div className="page">
       <PageHeader icon={g.icon} title={t(`app.groups.${g.id}`)} back="/app" />
-      {/* organised sections of plain links (not buttons): a title, then each module with a one-line description */}
+      {/* organised sections of plain links: a title, then each module by name only (large, no description) */}
       <div className="group-sections">
         {(g.sections || [{ id: "all", modules: g.modules }]).map((sec) => {
           const items = sec.modules.map((mid) => g.items.find((m) => m.id === mid)).filter(Boolean);
@@ -49,9 +49,9 @@ export function GroupPage() {
               <ul className="group-links">
                 {items.map((mod) => (
                   <li key={mod.id}>
-                    <Link to={`/app/m/${mod.id}`} className="group-link" style={{ "--tile": mod.color }}>
-                      <Icon name={mod.icon} className="group-link__icon" />
-                      <span className="group-link__text"><strong>{t(`app.modules.${mod.id}`)}</strong><small>{t(`app.groups.desc.${mod.id}`)}</small></span>
+                    <Link to={`/app/m/${mod.id}`} className="group-link" style={{ "--tile": mod.color }} title={t(`app.groups.desc.${mod.id}`)}>
+                      <span className="group-link__badge"><Icon name={mod.icon} className="group-link__icon" /></span>
+                      <span className="group-link__text"><strong>{t(`app.modules.${mod.id}`)}</strong></span>
                       <Kbd combo={moduleKey(mod.id)} className="group-link__kbd" />
                       <Icon name="chevron-right" className="group-link__go" />
                     </Link>

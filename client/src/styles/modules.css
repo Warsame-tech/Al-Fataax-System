@@ -631,6 +631,24 @@
 .app-shell .kpi__value { margin-top: 8px; font-size: clamp(1.15rem, 1.6vw, 1.4rem); }
 .app-shell .dash-card { padding: 14px; }
 
+/* ---------- group pages (Money & reports, Business): thin-bordered cards, large module names, no descriptions ---------- */
+.group-sections { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: stretch; }
+.group-sections .group-section { padding: 0; border: 1px solid #e3e6ed; border-radius: 14px; box-shadow: none; overflow: hidden; }
+.group-sections .group-section__title { margin: 0; padding: 14px 20px; border-bottom: 1px solid #eceef3; background: #fafbfc;
+  font-size: .95rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.group-sections .group-links li + li { border-top: 1px solid #eceef3; }
+.group-sections .group-link { gap: 14px; min-height: 68px; padding: 12px 20px; border-radius: 0; color: var(--ink); transition: background .12s ease; }
+.group-sections .group-link:hover { background: #f7f8fb; }
+.group-sections .group-link:hover strong { color: var(--ink); }
+.group-sections .group-link__badge { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; border: 1px solid #e3e6ed; background: #fff; }
+.group-sections .group-link__icon { width: 20px; height: 20px; color: var(--tile); }
+.group-sections .group-link__text strong { font-size: 1.12rem; font-weight: 600; line-height: 1.3; }
+.group-sections .group-link__go { width: 18px; height: 18px; }
+@media (max-width: 600px) {
+  .group-sections .group-link { min-height: 60px; padding: 10px 16px; }
+  .group-sections .group-link__text strong { font-size: 1.05rem; }
+}
+
 /* ---------- Business overview: plain white cards, grey labels, dark numbers; colour only where it means something ---------- */
 .dash-period--light .dash-period__tabs { background: #eef0f5; }
 .dash-period--light .dash-period__tabs button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px #e4e7ee; }
