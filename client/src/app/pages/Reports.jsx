@@ -42,7 +42,7 @@ export default function Reports() {
     d.rows.map((row) => d.columns.map(([c, kind]) => (kind === "label" ? t(`ui.reports.lines.${row[c]}`) : row[c] ?? ""))));
 
   return (
-    <div className="page">
+    <div className="page report-page">
       <PageHeader icon="file-chart" title={t("ui.reports.title")} actions={
         <ActionMenu label={t("ui.groups.printExport")} icon="printer" items={[
           { label: t("invoice.printOnly"), icon: "printer", onClick: () => window.print() },
@@ -63,7 +63,7 @@ export default function Reports() {
           <>
             <div className="report__summary">
               {Object.entries(d.summary).map(([k, v]) => (
-                <div key={k}><small>{t(`ui.reports.summary.${k}`)}</small><strong>{PERCENT.has(k) ? `${v}%` : COUNTS.has(k) ? v : m(v)}</strong></div>
+                <div key={k}><small>{t(`ui.reports.summary.${k}`)}</small><strong>{PERCENT.has(k) ? `${Math.round(Number(v || 0) * 10) / 10}%` : COUNTS.has(k) ? v : m(v)}</strong></div>
               ))}
             </div>
             {d.rows.length === 0 ? <EmptyState text={t("ui.common.noResults")} /> : (
