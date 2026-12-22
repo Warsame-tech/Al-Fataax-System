@@ -645,7 +645,7 @@
 .group-sections .group-link__text strong { font-size: 1.12rem; font-weight: 600; line-height: 1.3; }
 .group-sections .group-link__go { width: 18px; height: 18px; }
 /* light colour per card (its first module's colour, very pale) */
-.group-sections .group-section--tinted { border-color: color-mix(in srgb, var(--tile) 22%, #fff); background: color-mix(in srgb, var(--tile) 6%, #fff); }
+.group-sections .group-section--tinted { border-color: color-mix(in srgb, var(--tile) 22%, #fff); background: #fff; }
 .group-sections .group-section--tinted .group-links li + li { border-top-color: color-mix(in srgb, var(--tile) 14%, #fff); }
 .group-sections .group-section--tinted .group-link:hover { background: color-mix(in srgb, var(--tile) 11%, #fff); }
 .group-sections .group-section--tinted .group-link__badge { border-color: color-mix(in srgb, var(--tile) 22%, #fff); }
