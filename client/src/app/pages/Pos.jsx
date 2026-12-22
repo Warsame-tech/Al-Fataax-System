@@ -511,7 +511,7 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
     if (submit || !cart.length) return undefined;
     const timer = setTimeout(() => {
       apiRequest("/api/sales/price-check", { method: "POST", body: { items: saleItems(cart), customerId: customer?.id || null, discount: allDisc, pos: true } })
-        .then((r) => { setCostCheck(r); if (r.lines.length || r.bill) setCostAlert(true); }).catch(() => {});
+        .then(setCostCheck).catch(() => {});   // while typing: only the small warning; the pop-up opens on Confirm
     }, 400);
     return () => clearTimeout(timer);
   }, [allDisc, customer?.id]); // eslint-disable-line react-hooks/exhaustive-deps

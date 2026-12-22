@@ -171,7 +171,7 @@ export function InvoiceForm() {
     if (!lines.length || editing) { setCostCheck({ lines: [], bill: false }); return undefined; }
     const timer = setTimeout(() => {
       apiRequest("/api/sales/price-check", { method: "POST", body: { items: sellItems(lines, allowPrice), customerId: f.customerId || null, priceList: f.priceList, discount: disc.amount || 0 } })
-        .then((r) => { setCostCheck(r); if (r.lines.length || r.bill) setCostAlert(true); }).catch(() => {});
+        .then(setCostCheck).catch(() => {});   // while typing: only the small warning; the pop-up opens on Confirm
     }, 300);
     return () => clearTimeout(timer);
   }, [costKey]); // eslint-disable-line react-hooks/exhaustive-deps
