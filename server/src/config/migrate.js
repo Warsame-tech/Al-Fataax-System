@@ -1051,7 +1051,14 @@ COLUMNS.push(
   { table: "platform_admins", column: "deleted_at", ddl: "ALTER TABLE platform_admins ADD COLUMN deleted_at DATETIME NULL" }
 );
 
-export const SCHEMA_VERSION = 20261203;
+// POS "Keep extra amount": money the customer chose to leave over the total (not change, not sales) — kept on the sale
+// for the receipt and booked as other income (category "tips") linked to the sale
+COLUMNS.push(
+  { table: "sales", column: "extra_amount", ddl: "ALTER TABLE sales ADD COLUMN extra_amount DECIMAL(14,4) NOT NULL DEFAULT 0 AFTER change_amount, ADD COLUMN extra_note VARCHAR(160) NULL AFTER extra_amount" },
+  { table: "other_income", column: "sale_id", ddl: "ALTER TABLE other_income ADD COLUMN sale_id BIGINT UNSIGNED NULL, ADD INDEX idx_other_income_sale (business_id, sale_id)" }
+);
+
+export const SCHEMA_VERSION = 20261222;
 const VIEWS = {
   platform_users: "SELECT id, username, email, role, status, totp_enabled AS two_factor, last_login_at, created_at FROM platform_admins",
   platform_audit_logs: "SELECT * FROM audit_logs WHERE platform_admin_id IS NOT NULL",

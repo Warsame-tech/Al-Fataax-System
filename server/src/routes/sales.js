@@ -2,8 +2,8 @@ import { Router } from "express";
 import { pool } from "../config/db.js";
 import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
-import { ah, id, money, quantity, withTx, ensureOwned, badRequest, conflict, num, round2, METHODS, text, optText, range, HttpError } from "../lib/http.js";
-import { nextNumber, lockProducts, moveStock, moneyMove } from "../lib/ledger.js";
+import { ah, id, money, quantity, withTx, ensureOwned, badRequest, conflict, num, round2, METHODS, text, optText, range, HttpError, today } from "../lib/http.js";
+import { nextNumber, lockProducts, moveStock, moneyMove, resolveAccount } from "../lib/ledger.js";
 import { methodForPayment } from "./paymentMethods.js";
 import { vatFor } from "../lib/vat.js";
 import { unitsPer, packOf } from "../lib/packaging.js";
@@ -139,10 +139,12 @@ function readItems(body) {
  * Split payments (POS payment screen): payments = [{ paymentMethodId, amount }]
  * (a business's own methods, e.g. "E-Dahab (136227)") or [{ method: cash|mobile_money|bank, bankAccountId?, amount }].
  * - More than the total is allowed only when cash covers the change (change is given in cash).
+ * - keepExtra: the customer leaves the part over the total with the business (POS "Keep extra amount"): no change, the
+ *   extra is taken out of the payments (cash first) and returned separately, to be booked as other income (tips).
  * - Less than the total leaves the rest on credit, which needs a customer.
- * Returns the money actually kept per payment, the change, and the sale-level method.
+ * Returns the money actually kept per payment for the sale, the change, the extra kept, and the sale-level method.
  */
-async function readSplitPayments(conn, businessId, list, total, customerId) {
+async function readSplitPayments(conn, businessId, list, total, customerId, keepExtra = false) {
   const payments = [];
   for (const [i, x] of list.slice(0, 10).entries()) {
     const amount = money(x?.amount);
@@ -160,7 +162,19 @@ async function readSplitPayments(conn, businessId, list, total, customerId) {
   }
   const sum = round2(payments.reduce((t, x) => t + x.amount, 0));
   let change = 0;
-  if (sum > total) {
+  const extras = [];
+  if (sum > total && keepExtra) {
+    // the sale keeps only what is owed; the rest (cash first, then the other methods) is the extra, in the account it came into
+    let left = round2(sum - total);
+    for (const x of [...payments.filter((p) => p.method === "cash"), ...payments.filter((p) => p.method !== "cash")]) {
+      if (left <= 0) break;
+      const cut = Math.min(x.amount, left);
+      if (cut <= 0) continue;
+      x.amount = round2(x.amount - cut);
+      left = round2(left - cut);
+      extras.push({ method: x.method, paymentMethodId: x.paymentMethodId || null, account: x.account, bankAccountId: x.bankAccountId, amount: round2(cut) });
+    }
+  } else if (sum > total) {
     change = round2(sum - total);
     const cash = round2(payments.filter((x) => x.method === "cash").reduce((t, x) => t + x.amount, 0));
     if (cash < change) throw badRequest({ payments: "changeNeedsCash" });
@@ -178,14 +192,16 @@ async function readSplitPayments(conn, businessId, list, total, customerId) {
   if (paid < total && !customerId) throw badRequest({ customerId: "requiredForCredit" });
   const biggest = kept.slice().sort((a, b) => b.amount - a.amount)[0];
   const method = paid < total || !biggest ? "credit" : biggest.method;
-  return { kept, paid, change, method };
+  return { kept, paid, change, extras, method };
 }
 
 /*
  * Creates a POS sale in one transaction: number, lines, stock out, payment(s), money in, audit.
  * body: { items:[{productId, qty, unitPrice?}], customerId?, discount?,
  *         payments?: [{method, bankAccountId?, amount}]                          (split payments, POS payment screen)
- *         or paymentMethod: cash|mobile_money|bank|credit, amountReceived?, paidMethod? (for credit), bankAccountId? }
+ *         or paymentMethod: cash|mobile_money|bank|credit, amountReceived?, paidMethod? (for credit), bankAccountId?,
+ *         keepExtra?: true — money received over the total is kept by the business (not change), extraNote? }
+ * Change and extra are never sales: the sale records only its total; the extra is booked as other income ("tips").
  */
 export async function createSale(conn, ctx, body) {
   const { businessId, userId, role } = ctx;
@@ -247,12 +263,16 @@ export async function createSale(conn, ctx, body) {
     ? { order: promo.order.promo ? { ...promo.order.promo, amount: promo.order.discount } : null, items: round2(lines.reduce((s, l) => s + (l.discount || 0), 0)), manual, ...(paidLess ? { paidLess } : {}) } : null;
 
   // Money actually collected now (one entry per payment method).
+  // "Keep extra amount" only when the cashier chose it (never automatic)
+  const keepExtra = body.keepExtra === true;
   let paid; let paidMethod; let change = 0;
   let collected = [];
+  let extras = [];
   if (split) {
-    const r = await readSplitPayments(conn, businessId, body.payments, total, customerId);
+    const r = await readSplitPayments(conn, businessId, body.payments, total, customerId, keepExtra);
     ({ paid, change, method } = r);
     collected = r.kept;
+    extras = r.extras;
   } else if (method === "credit") {
     paid = body.amountReceived ? money(body.amountReceived) : 0;
     if (Number.isNaN(paid) || paid > total) throw badRequest({ amountReceived: "invalidAmount" });
@@ -261,18 +281,21 @@ export async function createSale(conn, ctx, body) {
     const received = body.amountReceived === undefined || body.amountReceived === "" ? total : money(body.amountReceived);
     if (Number.isNaN(received) || received < total) throw badRequest({ amountReceived: "notEnough" });
     paid = total;
-    change = round2(received - total);
     paidMethod = method;
+    if (keepExtra && received > total) extras = [{ method, bankAccountId: id(body.bankAccountId), amount: round2(received - total) }];
+    else change = round2(received - total);
   }
+  const extra = round2(extras.reduce((t, x) => t + x.amount, 0));
+  const extraNote = extra > 0 ? optText(body.extraNote, 160) : null;
   if (!split && paid > 0) collected = [{ method: paidMethod, bankAccountId: id(body.bankAccountId), amount: paid }];
 
   const receiptNo = await nextNumber(conn, businessId, "receipt");
   // walk-in customer (no customer chosen): the name / phone typed at the POS, to find their sales later
   const walkIn = customerId ? null : { name: optText(body.walkIn?.name, 120), phone: optText(body.walkIn?.phone, 30) };
   const [s] = await conn.query(
-    `INSERT INTO sales (business_id, receipt_no, customer_id, walkin_name, walkin_phone, user_id, subtotal, discount, discount_approved_by, promo_detail, vat_rate, vat_amount, fee_amount, fee_label, total, amount_paid, change_amount, payment_method, price_list, sold_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP()))`,
-    [businessId, receiptNo, customerId, walkIn?.name || null, walkIn?.phone || null, userId, subtotal, discount, approvedBy, promoDetail ? JSON.stringify(promoDetail) : null, vat.rate, vat.amount, fee, fee ? ctx.fee.label || null : null, total, paid, change, method, priceList, ctx.at || null]
+    `INSERT INTO sales (business_id, receipt_no, customer_id, walkin_name, walkin_phone, user_id, subtotal, discount, discount_approved_by, promo_detail, vat_rate, vat_amount, fee_amount, fee_label, total, amount_paid, change_amount, extra_amount, extra_note, payment_method, price_list, sold_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP()))`,
+    [businessId, receiptNo, customerId, walkIn?.name || null, walkIn?.phone || null, userId, subtotal, discount, approvedBy, promoDetail ? JSON.stringify(promoDetail) : null, vat.rate, vat.amount, fee, fee ? ctx.fee.label || null : null, total, paid, change, extra, extraNote, method, priceList, ctx.at || null]
   );
   const saleId = s.insertId;
   // the branch's own stock (ctx.branch, lib/branches.js), or the default location
@@ -301,10 +324,22 @@ export async function createSale(conn, ctx, body) {
     );
     await moneyMove(conn, { businessId, userId, direction: "in", method: pay.method, bankAccountId: pay.bankAccountId, account: pay.account, amount: pay.amount, refType: "customer_payment", refId: p.insertId, description: receiptNo, at: ctx.at || null });
   }
-  await audit(conn, { businessId, userId, action: "sale.created", entity: "sale", entityId: saleId, meta: { total, method, priceList, ...(discount ? { discount, approvedBy } : {}), ...(promoDetail ? { promo: promoDetail } : {}) } });
+  // the extra kept: other income (tips) in the account the money came into, linked to the sale (accounting: Other income)
+  for (const x of extras) {
+    const acc = x.account || await resolveAccount(conn, businessId, x.method, x.bankAccountId);
+    const [inc] = await conn.query(
+      `INSERT INTO other_income (business_id, category, amount, income_date, method, cash_account_id, bank_account_id, description, user_id, sale_id, branch_id)
+       VALUES (?, 'tips', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [businessId, x.amount, ctx.at ? String(ctx.at).slice(0, 10) : today(), x.method, acc.cash_account_id, acc.bank_account_id,
+        `${receiptNo} extra${extraNote ? ` · ${extraNote}` : ""}`.slice(0, 255), userId, saleId, ctx.branch?.id || null]
+    );
+    await moneyMove(conn, { businessId, userId, direction: "in", account: acc, amount: x.amount, refType: "other_income", refId: inc.insertId, description: `${receiptNo} extra`, at: ctx.at || null });
+  }
+  await audit(conn, { businessId, userId, action: "sale.created", entity: "sale", entityId: saleId, meta: { total, method, priceList, ...(discount ? { discount, approvedBy } : {}), ...(promoDetail ? { promo: promoDetail } : {}),
+    ...(change ? { change } : {}), ...(extra ? { extraKept: extra, extraNote } : {}) } });
   const changed = priceChanges(lines);
   if (changed.length) await audit(conn, { businessId, userId, action: "price.changed", entity: "sale", entityId: saleId, meta: { ref: receiptNo, priceList, lines: changed } });
-  return { id: saleId, receiptNo, total, paid, change };
+  return { id: saleId, receiptNo, total, paid, change, extra };
 }
 
 /*
@@ -384,7 +419,7 @@ router.get("/:id", requirePerm("sales.view"), ah(async (req, res) => {
   res.json({
     business: req.business,
     sale: { id: s.id, number: s.receipt_no, at: s.sold_at, status: s.status, method: s.payment_method, subtotal: num(s.subtotal), discount: num(s.discount), vatRate: num(s.vat_rate || 0), vat: num(s.vat_amount || 0),
-      fee: num(s.fee_amount || 0), feeLabel: s.fee_label || null, promo: s.promo_detail ? JSON.parse(s.promo_detail) : null, total: num(s.total), paid: num(s.amount_paid), change: num(s.change_amount || 0), balance: round2(num(s.total) - num(s.amount_paid)), customer: cust, cashier: cashier?.full_name,
+      fee: num(s.fee_amount || 0), feeLabel: s.fee_label || null, promo: s.promo_detail ? JSON.parse(s.promo_detail) : null, total: num(s.total), paid: num(s.amount_paid), change: num(s.change_amount || 0), extra: num(s.extra_amount || 0), extraNote: s.extra_note || null, balance: round2(num(s.total) - num(s.amount_paid)), customer: cust, cashier: cashier?.full_name,
       walkIn: !cust && (s.walkin_name || s.walkin_phone) ? { name: s.walkin_name || "", phone: s.walkin_phone || "" } : null, priceList: s.price_list || "retail" },
     // sold in a pack: shown as e.g. 2 Strip × 1.50 (qty / unitPrice); baseQty is the stock that left
     items: items.map((i) => ({ id: i.id, productId: i.product_id, name: i.name, sku: i.sku, qty: i.sell_unit ? num(i.sell_qty) : num(i.qty), unitPrice: i.sell_unit ? num(i.sell_price) : num(i.unit_price),
@@ -457,8 +492,17 @@ router.post("/:id/cancel", requirePerm("sales.cancel"), ah(async (req, res) => {
       const [[orig]] = await conn.query("SELECT cash_account_id, bank_account_id FROM cash_transactions WHERE business_id = ? AND ref_type = 'customer_payment' AND ref_id = ? LIMIT 1", [bid, p.id]);
       await moneyMove(conn, { businessId: bid, userId: uid, direction: "out", method: p.method, account: orig || undefined, amount, refType: "refund", refId: ret.insertId, description: `${s.receipt_no} refund` });
     }
+    // the extra the customer left (Keep extra amount) goes back with the sale: money out of the same account, and the
+    // income is set to 0 (records are never deleted; the books post a reversal)
+    const [tips] = await conn.query("SELECT id, amount, method, cash_account_id, bank_account_id FROM other_income WHERE business_id = ? AND sale_id = ? AND amount > 0 FOR UPDATE", [bid, s.id]);
+    let extraBack = 0;
+    for (const x of tips) {
+      await moneyMove(conn, { businessId: bid, userId: uid, direction: "out", account: { cash_account_id: x.cash_account_id, bank_account_id: x.bank_account_id }, amount: num(x.amount), refType: "other_income", refId: x.id, description: `${s.receipt_no} extra refund` });
+      await conn.query("UPDATE other_income SET amount = 0, description = LEFT(CONCAT(COALESCE(description, ''), ' (refunded)'), 255) WHERE id = ?", [x.id]);
+      extraBack = round2(extraBack + num(x.amount));
+    }
     await conn.query("UPDATE sales SET status = 'cancelled', amount_paid = 0 WHERE id = ? AND business_id = ?", [s.id, bid]);
-    await audit(conn, { businessId: bid, userId: uid, action: "sale.cancelled", entity: "sale", entityId: s.id, meta: { reason, refunded: num(s.amount_paid) }, ip: req.ip });
+    await audit(conn, { businessId: bid, userId: uid, action: "sale.cancelled", entity: "sale", entityId: s.id, meta: { reason, refunded: num(s.amount_paid), ...(extraBack ? { extraRefunded: extraBack } : {}) }, ip: req.ip });
   });
   res.json({ code: "saved" });
 }));

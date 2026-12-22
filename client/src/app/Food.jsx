@@ -298,6 +298,7 @@ export function FoodPos() {
             <p>{t("ui.pos.receiptNo")}: <strong>{done.receiptNo}</strong></p>
             <p className="sale-done__total">{m(done.total)}</p>
             {done.change > 0 && <p>{t("ui.pos.change")}: <strong>{m(done.change)}</strong></p>}
+            {done.extra > 0 && <p>{t("ui.pos.extraKept")}: <strong>{m(done.extra)}</strong></p>}
             {done.paid < done.total && <p className="muted">{fill(t("ui.food.onCredit"), { amount: m(r4(done.total - done.paid)) })}</p>}
             <div className="form-actions">
               <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>

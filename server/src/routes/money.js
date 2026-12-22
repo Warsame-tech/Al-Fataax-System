@@ -7,7 +7,8 @@ import { moneyMove, resolveAccount } from "../lib/ledger.js";
 import { branchSql, branchLocation } from "../lib/branches.js";
 
 export const EXPENSE_CATEGORIES = ["rent", "salaries", "electricity", "water", "gas", "internet", "transport", "repairs", "maintenance", "cleaning", "marketing", "taxes", "other"];
-export const INCOME_CATEGORIES = ["service", "commission", "rental", "interest", "other"];
+// tips: extra money a customer left at the POS ("Keep extra amount", routes/sales.js)
+export const INCOME_CATEGORIES = ["service", "commission", "rental", "interest", "tips", "other"];
 
 /* ===================== Expenses & other income ===================== */
 export const expensesRouter = Router();

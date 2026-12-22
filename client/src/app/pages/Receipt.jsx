@@ -52,9 +52,11 @@ export default function Receipt() {
   const paid = payments.filter((p) => p.amount > 0);
   const refunds = payments.filter((p) => p.amount < 0);
   const amountPaid = Math.round(paid.reduce((t2, p) => t2 + p.amount, 0) * 10000) / 10000;
-  const tendered = Math.round((amountPaid + (s.change || 0)) * 10000) / 10000;
+  // what the customer handed over: the sale's part + change given back + extra they chose to leave (Keep extra amount)
+  const tendered = Math.round((amountPaid + (s.change || 0) + (s.extra || 0)) * 10000) / 10000;
+  const allCash = paid.length > 0 && paid.every((p) => p.method === "cash");
+  const methodName = (p) => p.label || t(`ui.methods.${p.method}`);
   const discountPct = s.discount > 0 && s.subtotal > 0 ? Math.round((s.discount / s.subtotal) * 1000) / 10 : 0;
-  const itemCount = items.reduce((t2, i) => t2 + i.qty, 0);
 
   return (
     <div className="invoice-page receipt-page">
@@ -82,11 +84,11 @@ export default function Receipt() {
           {b.address && <p>{b.address}</p>}
           {b.phone && <p dir="ltr">{t("ui.common.phone")}: {b.phone}</p>}
           {b.email && <p>{t("ui.common.email")}: {b.email}</p>}
+          <p className="thermal__no">{t("ui.receipt.receiptNo")}: {s.number}</p>
         </header>
 
         {/* sale details */}
         <section className="thermal__info">
-          <p className="thermal__no">{t("ui.receipt.receipt")}: {s.number}</p>
           <p>{t("ui.common.date")}: {date(s.at, lang, true)}</p>
           <p>{t("ui.receipt.servedBy")}: {s.cashier}</p>
           {s.customer && <p>{t("ui.common.customer")}: {s.customer.name}{s.customer.phone ? ` · ${s.customer.phone}` : ""}</p>}
@@ -118,31 +120,27 @@ export default function Receipt() {
           ))}
         </div>
 
-        {/* totals */}
-        <dl className="thermal__totals">
-          <div><dt>{t("ui.receipt.items")} ({qty(itemCount)})</dt><dd /></div>
-          <div><dt>{t("ui.common.subtotal")}:</dt><dd>{m(s.subtotal)}</dd></div>
-          {s.discount > 0 && <div><dt>{t("ui.receipt.totalDiscount")}{discountPct ? ` (${discountPct}%)` : ""}:</dt><dd>−{m(s.discount)}</dd></div>}
-          {s.vat > 0 && <div><dt>{fill(t("ui.pos.vatLine"), { rate: s.vatRate })}:</dt><dd>{m(s.vat)}</dd></div>}
-          {s.fee > 0 && <div><dt>{s.feeLabel === "Delivery" ? t("ui.food.deliveryFee") : s.feeLabel}:</dt><dd>{m(s.fee)}</dd></div>}
-          <div className="is-total"><dt>{t("ui.common.total")}:</dt><dd>{m(s.total)}</dd></div>
-        </dl>
-
-        {/* payments */}
-        <section className="thermal__pay">
-          <p className="thermal__label">{t("ui.receipt.payments")}:</p>
-          {paid.length === 0 && <div className="thermal__line"><span>{t("ui.methods.credit")}</span><span>{m(0)}</span></div>}
-          {paid.map((p, k) => <div key={k} className="thermal__line"><span>{p.label || t(`ui.methods.${p.method}`)}</span><span>{m(p.amount)}</span></div>)}
-          {s.change > 0 && <div className="thermal__line"><span>{t("ui.receipt.tendered")}</span><span>{m(tendered)}</span></div>}
-          <div className="thermal__line"><span>{t("ui.receipt.amountPaid")}</span><span>{m(amountPaid)}</span></div>
-          {s.change > 0 && <div className="thermal__line is-strong"><span>{t("ui.pos.change")}</span><span>{m(s.change)}</span></div>}
-          {s.balance > 0 && s.status === "completed" && <div className="thermal__line is-strong"><span>{t("ui.receipt.balanceDue")}</span><span>{m(s.balance)}</span></div>}
-          {refunds.map((p, k) => <div key={`r${k}`} className="thermal__line"><span>{t("ui.receipt.refund")} · {p.label || t(`ui.methods.${p.method}`)}</span><span>{m(p.amount)}</span></div>)}
-        </section>
+        {/* amounts: only what the customer was charged and paid (no list price, cost or profit on a customer receipt) */}
+        <div className="thermal__sum" role="table">
+          <div className="thermal__line thermal__line--head" role="row"><span role="columnheader" /><span role="columnheader">{t("ui.receipt.amount")}</span></div>
+          <div className="thermal__line" role="row"><span role="cell">{t("ui.common.subtotal")}</span><span role="cell">{m(s.subtotal)}</span></div>
+          {s.discount > 0 && <div className="thermal__line" role="row"><span role="cell">{t("ui.receipt.totalDiscount")}{discountPct ? ` (${discountPct}%)` : ""}</span><span role="cell">−{m(s.discount)}</span></div>}
+          {s.vat > 0 && <div className="thermal__line" role="row"><span role="cell">{fill(t("ui.pos.vatLine"), { rate: s.vatRate })}</span><span role="cell">{m(s.vat)}</span></div>}
+          {s.fee > 0 && <div className="thermal__line" role="row"><span role="cell">{s.feeLabel === "Delivery" ? t("ui.food.deliveryFee") : s.feeLabel}</span><span role="cell">{m(s.fee)}</span></div>}
+          <div className="thermal__line is-total" role="row"><span role="cell">{t("ui.common.total")}</span><span role="cell">{m(s.total)}</span></div>
+          {paid.length === 0 && <div className="thermal__line" role="row"><span role="cell">{t("ui.receipt.paymentMethod")}</span><span role="cell">{t("ui.methods.credit")}</span></div>}
+          {paid.length === 1 && <div className="thermal__line" role="row"><span role="cell">{t("ui.receipt.paymentMethod")}</span><span role="cell">{methodName(paid[0])}</span></div>}
+          {paid.length > 1 && paid.map((p, k) => <div key={k} className="thermal__line" role="row"><span role="cell">{methodName(p)}</span><span role="cell">{m(p.amount)}</span></div>)}
+          {paid.length > 0 && <div className="thermal__line" role="row"><span role="cell">{t(allCash ? "ui.receipt.cashReceived" : "ui.receipt.amountReceived")}</span><span role="cell">{m(tendered)}</span></div>}
+          {s.extra > 0 && <div className="thermal__line" role="row"><span role="cell">{t("ui.receipt.extraAmount")}</span><span role="cell">{m(s.extra)}</span></div>}
+          {paid.length > 0 && (s.change > 0 || paid.some((p) => p.method === "cash")) && <div className="thermal__line" role="row"><span role="cell">{t("ui.receipt.change")}</span><span role="cell">{m(s.change || 0)}</span></div>}
+          {s.balance > 0 && s.status === "completed" && <div className="thermal__line is-strong" role="row"><span role="cell">{t("ui.receipt.balanceDue")}</span><span role="cell">{m(s.balance)}</span></div>}
+          {refunds.map((p, k) => <div key={`r${k}`} className="thermal__line" role="row"><span role="cell">{t("ui.receipt.refund")} · {methodName(p)}</span><span role="cell">{m(p.amount)}</span></div>)}
+        </div>
 
         {/* footer */}
         <footer className="thermal__foot">
-          <p className="thermal__thanks">{t("ui.receipt.thanks")}</p>
+          <p className="thermal__thanks">{t("ui.receipt.thanksShort")}</p>
           {b.invoiceFooter && <p>{b.invoiceFooter}</p>}
           <p className="thermal__ref">{t("ui.receipt.verify")}: {s.number}-{String(s.id).padStart(5, "0")}</p>
           <p className="thermal__powered">{t("invoice.poweredBy")}</p>

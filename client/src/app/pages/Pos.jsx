@@ -404,6 +404,7 @@ function Register() {
             <p>{t("ui.pos.receiptNo")}: <strong>{done.receiptNo}</strong></p>
             <p className="sale-done__total">{m(done.total)}</p>
             {done.change > 0 && <p>{t("ui.pos.change")}: <strong>{m(done.change)}</strong></p>}
+            {done.extra > 0 && <p>{t("ui.pos.extraKept")}: <strong>{m(done.extra)}</strong></p>}
             <div className="form-actions">
               <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>
               <button type="button" className="btn btn--primary" onClick={reset}><Icon name="plus" /><span>{t("ui.pos.newSale")}</span></button>
@@ -441,6 +442,9 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const [discount, setDiscount] = useState("");
   const [discMode, setDiscMode] = useState("percent"); // "percent" | "amount"
   const [payments, setPayments] = useState([]);    // [{ key, paymentMethodId, kind, label, amount }]
+  // paid more than the total: give change back (default) or, only when chosen, keep the extra (booked as tips, not sales)
+  const [keepExtra, setKeepExtra] = useState(false);
+  const [extraNote, setExtraNote] = useState("");
   // promotions running now (server works them out the same way when the sale is saved) and the discount rules
   const [promo, setPromo] = useState(null);
   const rules = useApi("/api/promotions/rules");
@@ -466,7 +470,9 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const paid = r2(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0));
   const remaining = r2(total - paid);
   const cashPaid = r2(payments.filter((p) => p.kind === "cash").reduce((s, p) => s + (Number(p.amount) || 0), 0));
-  const change = remaining < 0 ? -remaining : 0;
+  const over = remaining < 0 ? -remaining : 0;       // received over the total
+  const keeping = keepExtra && over > 0;
+  const change = keeping ? 0 : over;
   const changeOk = change === 0 || cashPaid >= change;
   // walk-in (no customer) paying less than the total: the part not paid is taken off as a discount (same rule as the
   // server), never below the purchase cost; with a customer it stays on their account
@@ -513,7 +519,8 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
       ...(approval ? { approvalToken: approval.token } : {}),
       ...(priceApproval ? { priceApprovalToken: priceApproval.token } : {}),
       vat: addVat,
-      payments: payments.filter((p) => Number(p.amount) > 0).map((p) => ({ paymentMethodId: p.paymentMethodId, amount: Number(p.amount) }))
+      payments: payments.filter((p) => Number(p.amount) > 0).map((p) => ({ paymentMethodId: p.paymentMethodId, amount: Number(p.amount) })),
+      ...(keeping ? { keepExtra: true, extraNote: extraNote.trim() || null } : {})
     };
     const result = await sub.run(() => (submit ? submit(body) : apiRequest("/api/sales", { method: "POST", body })));
     if (result) onDone(result);
@@ -574,8 +581,8 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
             <div><dt>{t("ui.pos.totalDue")}</dt><dd>{m(total)}</dd></div>
             <div><dt>{t("ui.pos.totalPaid")}</dt><dd>{m(paid)}</dd></div>
             <div className="paybox__remaining">
-              <dt>{change > 0 ? t("ui.pos.changeDue") : t("ui.pos.remaining")}</dt>
-              <dd className={change > 0 ? "is-change" : remaining > 0 ? "is-due" : "is-ok"}>{m(change > 0 ? change : Math.max(remaining, 0))}</dd>
+              <dt>{keeping ? t("ui.pos.extraKept") : change > 0 ? t("ui.pos.changeDue") : t("ui.pos.remaining")}</dt>
+              <dd className={keeping ? "is-ok" : change > 0 ? "is-change" : remaining > 0 ? "is-due" : "is-ok"}>{m(keeping ? over : change > 0 ? change : Math.max(remaining, 0))}</dd>
             </div>
           </dl>
 
@@ -608,6 +615,20 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
             : paidLess > 0 && (can("sales.discount")
               ? <p className="paybox__note"><Icon name="info" />{fill(t("ui.pricing.paidLessNote"), { amount: m(remaining) })}</p>
               : <p className="paybox__note is-warn"><Icon name="alert" />{t("ui.errors.paidLessForbidden")}</p>))}
+          {over > 0 && (
+            <fieldset className="paybox__extra">
+              <legend>{fill(t("ui.pos.extraTitle"), { amount: m(over) })}</legend>
+              <label className={"paybox__opt" + (!keepExtra ? " is-on" : "")}>
+                <input type="radio" name="extra" checked={!keepExtra} onChange={() => setKeepExtra(false)} />
+                <span><strong>{t("ui.pos.returnChange")}</strong><small>{fill(t("ui.pos.returnChangeHelp"), { amount: m(over) })}</small></span>
+              </label>
+              <label className={"paybox__opt" + (keepExtra ? " is-on" : "")}>
+                <input type="radio" name="extra" checked={keepExtra} onChange={() => setKeepExtra(true)} />
+                <span><strong>{t("ui.pos.keepExtra")}</strong><small>{fill(t("ui.pos.keepExtraHelp"), { amount: m(over) })}</small></span>
+              </label>
+              {keepExtra && <input className="input input--sm" value={extraNote} maxLength={160} onChange={(e) => setExtraNote(e.target.value)} placeholder={t("ui.pos.extraNotePh")} aria-label={t("ui.pos.extraNote")} />}
+            </fieldset>
+          )}
           {!changeOk && <p className="paybox__note is-warn"><Icon name="alert" />{t("ui.errors.changeNeedsCash")}</p>}
           {costCheck.lines.length > 0 && <p className="paybox__note is-warn" role="alert"><Icon name="alert" />{fill(t("ui.pricing.belowCostLines"), { names: costCheck.lines.map((i) => cart[i]?.product.name).filter(Boolean).join(", ") })}</p>}
           {costCheck.bill && <p className="paybox__note is-warn" role="alert"><Icon name="alert" />{t("ui.pricing.belowCostBill")}</p>}

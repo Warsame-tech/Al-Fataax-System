@@ -832,7 +832,10 @@ const en = {
     discPercent: "Discount in percent — click to switch to an amount", discAmount: "Discount as an amount — click to switch to percent", locked: "Locked",
     scanCamera: "Camera", scanAuto: "Automatic (back camera)", scanManual: "Or type the barcode number",
     scanTips: "Good light, hold the barcode flat and still across the orange box, about 10–20 cm from the camera. Laptop webcams are often blurry up close — a USB barcode scanner or a phone works best.",
-    noMethods: "No payment methods are switched on. The owner can add them in Settings → Payment methods."
+    noMethods: "No payment methods are switched on. The owner can add them in Settings → Payment methods.",
+    extraTitle: "The customer gave {amount} more than the total", returnChange: "Return change", returnChangeHelp: "Give {amount} back to the customer.",
+    keepExtra: "Keep extra amount", keepExtraHelp: "The customer leaves {amount} with the business. Recorded as extra income (tips), not as a sale.",
+    extraNote: "Note (optional)", extraNotePh: "e.g. customer said keep the rest", extraKept: "Extra kept"
   },
   stock: {
     title: "Stock management",
@@ -882,7 +885,8 @@ const en = {
   receipt: {
     paper: "Paper width", receipt: "Receipt", servedBy: "Served by", item: "Item", items: "Items", totalDiscount: "Total discount", payments: "Payments",
     tendered: "Cash given", amountPaid: "Amount paid", balanceDue: "Balance due", refund: "Refund", thanks: "Thank you for your business! Please visit again.",
-    verify: "Verification"
+    verify: "Verification", receiptNo: "Receipt No", amount: "Amount", cashReceived: "Cash received", amountReceived: "Amount received",
+    extraAmount: "Extra amount", change: "Change", paymentMethod: "Payment", thanksShort: "Thank you for your business!"
   },
   payMethods: {
     title: "Payment methods", help: "These appear on the POS payment screen. Add the wallets and banks your business uses, and switch off the ones you don't.",
@@ -928,7 +932,7 @@ const en = {
     expenses: "Expenses", income: "Other income", addExpense: "Add expense", addIncome: "Add income", byCategory: "By category",
     empty: "Nothing recorded in this period.", deleteConfirm: "Delete this entry? The money movement will be reversed.",
     categories: { gas: "Gas", maintenance: "Maintenance", cleaning: "Cleaning", rent: "Rent", salaries: "Salaries", electricity: "Electricity", internet: "Internet", transport: "Transport", repairs: "Repairs", marketing: "Marketing", water: "Water", taxes: "Taxes & fees", other: "Other" },
-    incomeCategories: { service: "Service income", commission: "Commission", rental: "Rental income", interest: "Interest", other: "Other" }
+    incomeCategories: { service: "Service income", commission: "Commission", rental: "Rental income", interest: "Interest", tips: "Tips & extra payments", other: "Other" }
   },
   cash: {
     title: "Cash & bank", cashAccounts: "Cash accounts", bankAccounts: "Bank accounts", addBank: "Add bank account", bankName: "Bank name",
@@ -1883,7 +1887,10 @@ const so = {
     discPercent: "Dhimis boqolley ah — guji si aad ugu beddesho qaddar", discAmount: "Dhimis qaddar ah — guji si aad ugu beddesho boqolley", locked: "Xiran",
     scanCamera: "Kamarada", scanAuto: "Toos (kamarada dambe)", scanManual: "Ama qor lambarka baarkoodka",
     scanTips: "Iftiin fiican, baarkoodka si siman oo aan dhaqaaqin ugu hay sanduuqa oranjiga ah, qiyaastii 10–20 cm kamarada. Kamarada laptop-ka badanaa way caddayn la'dahay marka u dhow — qalabka baarkoodka USB ama taleefan ayaa ugu fiican.",
-    noMethods: "Ma jiro hab lacag bixin oo shidan. Milkiiluhu wuxuu ku dari karaa Dejinta → Hababka lacag bixinta."
+    noMethods: "Ma jiro hab lacag bixin oo shidan. Milkiiluhu wuxuu ku dari karaa Dejinta → Hababka lacag bixinta.",
+    extraTitle: "Macmiilku wuxuu bixiyay {amount} ka badan wadarta", returnChange: "Celi baaqiga", returnChangeHelp: "Macmiilka u celi {amount}.",
+    keepExtra: "Hay lacagta dheeraadka ah", keepExtraHelp: "Macmiilku wuxuu {amount} uga tagayaa ganacsiga. Waxaa loo diiwaangeliyaa dakhli dheeraad ah (tips), ma aha iib.",
+    extraNote: "Qoraal (ikhtiyaari)", extraNotePh: "tusaale: macmiilku wuxuu yidhi haraaga hayso", extraKept: "Dheeraad la hayay"
   },
   stock: {
     title: "Maamulka kaydka",
@@ -1933,7 +1940,8 @@ const so = {
   receipt: {
     paper: "Ballaca warqadda", receipt: "Rasiid", servedBy: "Waxaa adeegay", item: "Shay", items: "Alaabta", totalDiscount: "Dhimista guud", payments: "Lacag-bixinta",
     tendered: "Lacagta la bixiyay", amountPaid: "Lacagta la bixiyay", balanceDue: "Haraaga lagu leeyahay", refund: "Celin lacag", thanks: "Waad ku mahadsantahay ganacsigaaga! Mar kale soo booqo.",
-    verify: "Xaqiijin"
+    verify: "Xaqiijin", receiptNo: "Rasiid No", amount: "Lacagta", cashReceived: "Lacagta caddaanka ah ee la helay", amountReceived: "Lacagta la helay",
+    extraAmount: "Lacag dheeraad ah", change: "Baaqi", paymentMethod: "Habka lacagta", thanksShort: "Waad ku mahadsantahay ganacsigaaga!"
   },
   payMethods: {
     title: "Hababka lacag bixinta", help: "Kuwani waxay ka muuqdaan shaashadda lacag bixinta ee POS. Ku dar boorsooyinka iyo bangiyada ganacsigaagu isticmaalo, oo dami kuwa aadan isticmaalin.",
@@ -1979,7 +1987,7 @@ const so = {
     expenses: "Kharashyada", income: "Dakhli kale", addExpense: "Ku dar kharash", addIncome: "Ku dar dakhli", byCategory: "Qayb ahaan",
     empty: "Muddadan waxba lama diiwaan gelin.", deleteConfirm: "Tirtir tan? Dhaqdhaqaaqa lacagta waa la celin doonaa.",
     categories: { gas: "Gaas", maintenance: "Dayactir joogto ah", cleaning: "Nadaafad", rent: "Kiro", salaries: "Mushaharaad", electricity: "Koronto", internet: "Internet", transport: "Gaadiid", repairs: "Dayactir", marketing: "Suuq-geyn", water: "Biyo", taxes: "Canshuuro & khidmado", other: "Kale" },
-    incomeCategories: { service: "Dakhli adeeg", commission: "Komishan", rental: "Dakhli kiro", interest: "Faa'iido", other: "Kale" }
+    incomeCategories: { service: "Dakhli adeeg", commission: "Komishan", rental: "Dakhli kiro", interest: "Faa'iido", tips: "Tips & lacag dheeraad ah", other: "Kale" }
   },
   cash: {
     title: "Lacagta & bangiga", cashAccounts: "Akoonnada caddaanka", bankAccounts: "Akoonnada bangiga", addBank: "Ku dar akoon bangi", bankName: "Magaca bangiga",
