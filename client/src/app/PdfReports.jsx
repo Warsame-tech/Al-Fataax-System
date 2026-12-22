@@ -17,6 +17,18 @@ import { buildReportPdf, imageData } from "./reportPdf.js";
  */
 const GROUP_ORDER = ["customers", "suppliers", "products", "documents", "business", "sales", "purchasing", "finance", "branches"];
 const GROUP_ICON = { customers: "users", suppliers: "store", products: "package", documents: "receipt", business: "chart-line", sales: "cart", purchasing: "truck", finance: "landmark", branches: "branch" };
+// the same colours as the matching dashboard buttons
+const GROUP_COLOR = { customers: "#1f9d61", suppliers: "#7c3aed", products: "#d97706", documents: "#2c3494", business: "#f97316", sales: "#2373f4", purchasing: "#ea580c", finance: "#dc2626", branches: "#0f766e" };
+/* a symbol for each report card, from what the report is about */
+function reportIcon(key, group) {
+  if (/statement|ledger|trial|journal/.test(key)) return "receipt";
+  if (/outstanding|balance|receivable|payable|aging|debt/.test(key)) return "wallet";
+  if (/payment|cash|received/.test(key)) return "arrow-down-left";
+  if (/history|transaction|movement/.test(key)) return "history";
+  if (/profit|performance|summary|trend/.test(key)) return "chart-line";
+  if (/stock|inventory|valuation/.test(key)) return "layers";
+  return GROUP_ICON[group] || "file-chart";
+}
 const VALUE_COLS = new Set(["type", "status", "method", "bucket", "direction", "line", "account", "category"]);
 
 function presetRange(p) {
@@ -74,8 +86,9 @@ export default function PdfReports() {
   const category = cat || initialCat;
   const [key, setKey] = useState(preset || null);
   const reports = list.filter((r) => r.category === category);
-  const current = list.find((r) => r.key === key && r.category === category) || reports[0] || null;
   const groups = GROUP_ORDER.map((g) => ({ g, items: reports.filter((r) => r.group === g) })).filter((x) => x.items.length);
+  // nothing chosen yet: the first report of the first group in the row
+  const current = list.find((r) => r.key === key && r.category === category) || groups[0]?.items[0] || reports[0] || null;
   const initial = useMemo(() => Object.fromEntries([...params.entries()].filter(([k]) => k !== "report")), []);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!d.data) return <div className="page"><PageHeader icon="file-chart" title={t("app.modules.pdfReports")} /><Loading /></div>;
   return (
@@ -84,21 +97,27 @@ export default function PdfReports() {
       <Tabs value={category} onChange={(c) => { setCat(c); setKey(null); setParams({}, { replace: true }); }}
         tabs={[{ id: "individual", label: t("ui.rpt.individual"), icon: "user" }, { id: "summary", label: t("ui.rpt.summary"), icon: "layers" }]} />
       {!current ? <EmptyState icon="file-chart" text={t("ui.rpt.none")} /> : (
-        <div className="acc-reports rpt-layout">
-          <nav className="acc-reports__nav rpt-nav" aria-label={t("ui.rpt.listLabel")}>
+        <div className="rpt-flow">
+          {/* 1. the group (customers, suppliers, products …), in one row */}
+          <nav className="rpt-groups" aria-label={t("ui.rpt.listLabel")}>
             {groups.map(({ g, items }) => (
-              <section key={g} className="rpt-nav__group">
-                <h2 className="group-section__title"><Icon name={GROUP_ICON[g]} /> {t(`ui.rpt.g.${g}`)}</h2>
-                <ul className="group-links">
-                  {items.map((r) => (
-                    <li key={r.key}><button type="button" className={"group-link acc-report-link" + (current.key === r.key ? " is-current" : "")} aria-current={current.key === r.key ? "true" : undefined} onClick={() => setKey(r.key)}>
-                      <span className="group-link__text"><strong>{t(`ui.rpt.r.${r.key}`)}</strong></span><Icon name="chevron-right" className="group-link__go" />
-                    </button></li>
-                  ))}
-                </ul>
-              </section>
+              <button key={g} type="button" className="rpt-group" aria-pressed={current.group === g} style={{ "--g": GROUP_COLOR[g] }}
+                onClick={() => { if (current.group !== g) setKey(items[0].key); }}>
+                <Icon name={GROUP_ICON[g]} /><span>{t(`ui.rpt.g.${g}`)}</span><small>{items.length}</small>
+              </button>
             ))}
           </nav>
+          {/* 2. its reports, as cards like the dashboard buttons */}
+          <div className="rpt-cards" role="list">
+            {(groups.find((x) => x.g === current.group)?.items || []).map((r) => (
+              <button key={r.key} type="button" role="listitem" className="rpt-card" style={{ "--g": GROUP_COLOR[r.group] }}
+                aria-current={current.key === r.key ? "true" : undefined} onClick={() => setKey(r.key)}>
+                <span className="rpt-card__icon"><Icon name={reportIcon(r.key, r.group)} /></span>
+                <span className="rpt-card__name">{t(`ui.rpt.r.${r.key}`)}</span>
+              </button>
+            ))}
+          </div>
+          {/* 3. the chosen report: its options in a row, then preview / PDF / print */}
           <ReportRunner key={current.key} rep={current} branches={d.data.branches} initial={current.key === preset ? initial : {}} />
         </div>
       )}
@@ -139,9 +158,11 @@ function ReportRunner({ rep, branches, initial }) {
   const periodOf = (r) => (r.asAt ? `${L("asAt")} ${date(r.asAt, lang)}` : r.period ? `${date(r.period.from, lang)} – ${date(r.period.to, lang)}` : `${L("asAt")} ${date(isoDate(new Date()), lang)}`);
   const set = (k) => (v) => { setData(null); setF((x) => ({ ...x, [k]: v })); };
   return (
-    <section className="panel-card acc-report rpt-runner">
-      <div className="acc-report__head"><h2>{t(`ui.rpt.r.${rep.key}`)}</h2></div>
-      <p className="muted rpt-desc">{t(`ui.rpt.d.${rep.key}`).startsWith("ui.") ? "" : t(`ui.rpt.d.${rep.key}`)}</p>
+    <section className="rpt-runner" style={{ "--g": GROUP_COLOR[rep.group] }}>
+      {/* the short description stays as the title's tooltip only */}
+      <h2 className="rpt-runner__title" title={t(`ui.rpt.d.${rep.key}`).startsWith("ui.") ? undefined : t(`ui.rpt.d.${rep.key}`)}>
+        <span className="rpt-card__icon"><Icon name={reportIcon(rep.key, rep.group)} /></span>{t(`ui.rpt.r.${rep.key}`)}
+      </h2>
       <div className="rpt-filters">
         {["customer", "supplier", "product", "invoice", "purchase", "account"].filter(needs).map((k) => <Picker key={k} kind={k} value={f[k]} onChange={set(k)} />)}
         {(needs("from") || needs("to")) && (
