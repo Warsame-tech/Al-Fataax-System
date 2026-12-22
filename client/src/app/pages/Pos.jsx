@@ -445,9 +445,11 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const [discMode, setDiscMode] = useState("percent"); // "percent" | "amount"
   const [payments, setPayments] = useState([]);    // [{ key, paymentMethodId, kind, label, amount }]
   // paid more than the total: give change back (default) or, only when chosen, keep the extra (booked as tips, not sales)
-  const [keepExtra, setKeepExtra] = useState(false);
+  // extraMode: "change" (default) | "keep" (keep the extra) | "price" (change an item's price so all the money is the sale)
+  const [extraMode, setExtraMode] = useState("change");
+  const keepExtra = extraMode === "keep";
   const [extraNote, setExtraNote] = useState("");
-  const [raised, setRaised] = useState(null);       // { key, prev, name, from, to, amount } — the price was changed here so all the money is the sale
+  const [raised, setRaised] = useState(null);       // { key, prev, from } — the line whose price follows the money received
   // promotions running now (server works them out the same way when the sale is saved) and the discount rules
   const [promo, setPromo] = useState(null);
   const rules = useApi("/api/promotions/rules");
@@ -477,26 +479,45 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const keeping = keepExtra && over > 0;
   const change = keeping ? 0 : over;
   const changeOk = change === 0 || cashPaid >= change;
-  // "Change the price": raise one line so the total equals the money received — all of it is the sale (no change, no extra).
-  // The rise needed before discount % and VAT; not offered with promotions (the server works those out again) or food bills.
+  // "Change the price": one line's price follows the money received, so all of it is the sale (no change, no extra).
+  // It stays chosen: a new amount gives a new price (the last amount counts); never below the item's own price.
+  // Not offered with promotions (the server works those out again) or food bills.
+  const totalFor = (sub) => {
+    const b0 = r2(sub - promoOff);
+    const d0 = discMode === "percent" ? r2(b0 * Math.min(discValue, 100) / 100) : Math.min(discValue, b0);
+    return r2(b0 - d0 + vatOf(addVat, r2(b0 - d0)) + fee);
+  };
+  const pctLeft = discMode === "percent" ? 1 - Math.min(discValue, 100) / 100 : 1;
+  const factor = pctLeft * (1 + (addVat ? VAT_RATE : 0) / 100);
+  const rl = extraMode === "price" && raised ? priceLines?.find((l) => l.key === raised.key) : null;
+  const origSub = rl ? r2(subtotal - (rl.price - raised.from) * rl.qty) : subtotal;   // the bill with the item's own price
+  const extraOver = rl ? Math.max(0, r2(paid - totalFor(origSub))) : over;               // received over that bill
   const priceFix = (() => {
-    if (!priceLines || !onSetPrice || over <= 0 || promoOff > 0) return null;
+    if (!priceLines || !onSetPrice || extraOver <= 0 || promoOff > 0 || factor <= 0) return null;
     const lines = priceLines.filter((l) => l.canChange && l.qty > 0);
     if (!lines.length) return { locked: true };
-    const line = lines.find((l) => l.qty === 1) || lines[0];
-    const pctLeft = discMode === "percent" ? 1 - Math.min(discValue, 100) / 100 : 1;
-    if (pctLeft <= 0) return null;
-    const rise = over / pctLeft / (1 + (addVat ? VAT_RATE : 0) / 100);
-    return { line, to: r2(line.price + rise / line.qty) };
+    const line = rl || lines.find((l) => l.qty === 1) || lines[0];
+    const from = rl ? raised.from : line.price;
+    return { line, from, to: r2(from + extraOver / factor / line.qty) };
   })();
-  const applyPriceFix = () => {
-    if (!priceFix?.line) return;
-    const { line, to } = priceFix;
-    setRaised({ key: line.key, prev: line.own, name: line.name, from: line.price, to, amount: paid });
-    onSetPrice(line.key, String(to));
-    setKeepExtra(false);
+  // while "Change the price" is chosen, the price follows the last amount entered
+  useEffect(() => {
+    if (!rl) return;
+    const to = extraOver > 0 ? r2(raised.from + extraOver / factor / rl.qty) : raised.from;
+    if (Math.abs(to - rl.price) > 0.00005) onSetPrice(raised.key, to === raised.from ? raised.prev : String(to));
+  }, [extraOver, factor, rl?.price, extraMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chooseExtra = (mode) => {
+    if (mode === extraMode) return;
+    if (mode === "price") {
+      if (!priceFix?.line) return;
+      setRaised({ key: priceFix.line.key, prev: priceFix.line.own, from: priceFix.line.price });
+      onSetPrice(priceFix.line.key, String(priceFix.to));
+    } else if (raised) {
+      onSetPrice(raised.key, raised.prev);   // back to the item's own price
+      setRaised(null);
+    }
+    setExtraMode(mode);
   };
-  const undoPriceFix = () => { if (raised) onSetPrice(raised.key, raised.prev); setRaised(null); };
   // walk-in (no customer) paying less than the total: the part not paid is taken off as a discount (same rule as the
   // server), never below the purchase cost; with a customer it stays on their account
   const paidLess = !customer && paid > 0 && remaining > 0 ? Math.max(0, r2((base - disc) - (paid - fee) / (1 + (addVat ? VAT_RATE : 0) / 100))) : 0;
@@ -550,7 +571,7 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   };
 
   return (
-    <Modal title={t("ui.pos.payTitle")} onClose={onClose} wide>
+    <Modal title={t("ui.pos.payTitle")} onClose={() => { if (raised) onSetPrice(raised.key, raised.prev); onClose(); }} wide>
       {asking && <ManagerApproval onClose={() => setAsking(false)} onApproved={(a) => { setApproval(a); setAsking(false); }} />}
       {costAlert && (
         <BelowCostAlert onClose={() => setCostAlert(false)}
@@ -638,32 +659,26 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
             : paidLess > 0 && (can("sales.discount")
               ? <p className="paybox__note"><Icon name="info" />{fill(t("ui.pricing.paidLessNote"), { amount: m(remaining) })}</p>
               : <p className="paybox__note is-warn"><Icon name="alert" />{t("ui.errors.paidLessForbidden")}</p>))}
-          {over > 0 && (
+          {extraOver > 0 && (
             <fieldset className="paybox__extra">
-              <legend>{fill(t("ui.pos.extraTitle"), { amount: m(over) })}</legend>
-              <label className={"paybox__opt" + (!keepExtra ? " is-on" : "")}>
-                <input type="radio" name="extra" checked={!keepExtra} onChange={() => setKeepExtra(false)} />
-                <span><strong>{t("ui.pos.returnChange")}</strong><small>{fill(t("ui.pos.returnChangeHelp"), { amount: m(over) })}</small></span>
+              <legend>{fill(t("ui.pos.extraTitle"), { amount: m(extraOver) })}</legend>
+              <label className={"paybox__opt" + (extraMode === "change" ? " is-on" : "")}>
+                <input type="radio" name="extra" checked={extraMode === "change"} onChange={() => chooseExtra("change")} />
+                <span><strong>{t("ui.pos.returnChange")}</strong><small>{fill(t("ui.pos.returnChangeHelp"), { amount: m(extraOver) })}</small></span>
               </label>
               <label className={"paybox__opt" + (keepExtra ? " is-on" : "")}>
-                <input type="radio" name="extra" checked={keepExtra} onChange={() => setKeepExtra(true)} />
-                <span><strong>{t("ui.pos.keepExtra")}</strong><small>{fill(t("ui.pos.keepExtraHelp"), { amount: m(over) })}</small></span>
+                <input type="radio" name="extra" checked={keepExtra} onChange={() => chooseExtra("keep")} />
+                <span><strong>{t("ui.pos.keepExtra")}</strong><small>{fill(t("ui.pos.keepExtraHelp"), { amount: m(extraOver) })}</small></span>
               </label>
               {priceFix && (
-                <label className={"paybox__opt" + (priceFix.locked ? " is-locked" : "")}>
-                  <input type="radio" name="extra" checked={false} disabled={priceFix.locked} onChange={applyPriceFix} />
+                <label className={"paybox__opt" + (priceFix.locked ? " is-locked" : extraMode === "price" ? " is-on" : "")}>
+                  <input type="radio" name="extra" checked={extraMode === "price"} disabled={priceFix.locked} onChange={() => chooseExtra("price")} />
                   <span><strong>{t("ui.pos.sellFull")}{priceFix.locked && <Icon name="lock" />}</strong>
                     <small>{priceFix.locked ? t("ui.pos.sellFullLocked") : fill(t("ui.pos.sellFullHelp"), { name: priceFix.line.name, price: m(priceFix.to), amount: m(paid) })}</small></span>
                 </label>
               )}
               {keepExtra && <input className="input input--sm" value={extraNote} maxLength={160} onChange={(e) => setExtraNote(e.target.value)} placeholder={t("ui.pos.extraNotePh")} aria-label={t("ui.pos.extraNote")} />}
             </fieldset>
-          )}
-          {raised && over === 0 && (
-            <p className="paybox__note"><Icon name="tag" />
-              <span>{fill(t("ui.pos.priceRaised"), { name: raised.name, from: m(raised.from), to: m(raised.to) })}{" "}
-                <button type="button" className="link-btn" onClick={undoPriceFix}>{t("ui.pos.undoPrice")}</button></span>
-            </p>
           )}
           {!changeOk && <p className="paybox__note is-warn"><Icon name="alert" />{t("ui.errors.changeNeedsCash")}</p>}
           {costCheck.lines.length > 0 && <p className="paybox__note is-warn" role="alert"><Icon name="alert" />{fill(t("ui.pricing.belowCostLines"), { names: costCheck.lines.map((i) => cart[i]?.product.name).filter(Boolean).join(", ") })}</p>}
