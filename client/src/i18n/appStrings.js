@@ -835,7 +835,9 @@ const en = {
     noMethods: "No payment methods are switched on. The owner can add them in Settings → Payment methods.",
     extraTitle: "The customer gave {amount} more than the total", returnChange: "Return change", returnChangeHelp: "Give {amount} back to the customer.",
     keepExtra: "Keep extra amount", keepExtraHelp: "The customer leaves {amount} with the business. Recorded as extra income (tips), not as a sale.",
-    extraNote: "Note (optional)", extraNotePh: "e.g. customer said keep the rest", extraKept: "Extra kept"
+    extraNote: "Note (optional)", extraNotePh: "e.g. customer said keep the rest", extraKept: "Extra kept",
+    sellFull: "Change the price", sellFullHelp: "Sell {name} for {price}, so all {amount} is the sale.",
+    sellFullLocked: "Needs the permission to change prices.", priceRaised: "Price changed: {name} {from} → {to}. All the money is the sale.", undoPrice: "Undo"
   },
   stock: {
     title: "Stock management",
@@ -1890,7 +1892,9 @@ const so = {
     noMethods: "Ma jiro hab lacag bixin oo shidan. Milkiiluhu wuxuu ku dari karaa Dejinta → Hababka lacag bixinta.",
     extraTitle: "Macmiilku wuxuu bixiyay {amount} ka badan wadarta", returnChange: "Celi baaqiga", returnChangeHelp: "Macmiilka u celi {amount}.",
     keepExtra: "Hay lacagta dheeraadka ah", keepExtraHelp: "Macmiilku wuxuu {amount} uga tagayaa ganacsiga. Waxaa loo diiwaangeliyaa dakhli dheeraad ah (tips), ma aha iib.",
-    extraNote: "Qoraal (ikhtiyaari)", extraNotePh: "tusaale: macmiilku wuxuu yidhi haraaga hayso", extraKept: "Dheeraad la hayay"
+    extraNote: "Qoraal (ikhtiyaari)", extraNotePh: "tusaale: macmiilku wuxuu yidhi haraaga hayso", extraKept: "Dheeraad la hayay",
+    sellFull: "Beddel qiimaha", sellFullHelp: "{name} ku iibi {price}, si dhammaan {amount} ay u noqoto iibka.",
+    sellFullLocked: "Waxay u baahan tahay ogolaanshaha beddelka qiimaha.", priceRaised: "Qiimaha waa la beddelay: {name} {from} → {to}. Lacagta oo dhan waa iibka.", undoPrice: "Ka noqo"
   },
   stock: {
     title: "Maamulka kaydka",

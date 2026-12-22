@@ -579,6 +579,9 @@
 .paybox__opt span { display: grid; gap: 2px; min-width: 0; }
 .paybox__opt strong { font-size: .9rem; color: var(--navy); }
 .paybox__extra .input { width: 100%; text-align: left; }
+.paybox__opt.is-locked { cursor: not-allowed; background: #f7f8fb; }
+.paybox__opt.is-locked strong { color: var(--muted, #5b6478); display: inline-flex; gap: 6px; align-items: center; }
+.paybox__opt.is-locked .icon { width: 13px; height: 13px; }
 .paybox__opt small { font-size: .78rem; color: var(--muted, #5b6478); line-height: 1.35; }
 .paybox__confirm {
   margin-top: auto; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; border: 0; border-radius: 12px; cursor: pointer;
