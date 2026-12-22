@@ -588,12 +588,12 @@ acc("balance_sheet", ["to"], async (req, f) => {
 acc("trial_balance", [...RANGE, "branch"], async (req, f) => {
   const tb = await trialBalance(req.business.id, { from: f.from, to: f.to, branch: f.branch });
   const blank = (v) => (Math.abs(v) > 0.004 ? v : null);
-  const rows = tb.accounts.map((a) => ({ code: a.code, account: a.name, openingDebit: blank(a.openingDebit), openingCredit: blank(a.openingCredit), debit: blank(a.debit), credit: blank(a.credit),
-    closingDebit: blank(a.closingDebit), closingCredit: blank(a.closingCredit) }));
+  // the usual trial balance: each account's balance at the end of the period, in Debit or Credit (accounts at zero left out)
+  const rows = tb.accounts.filter((a) => blank(a.closingDebit) || blank(a.closingCredit)).map((a) => ({ code: a.code, account: a.name, debit: blank(a.closingDebit), credit: blank(a.closingCredit) }));
   return { period: { from: f.from, to: f.to }, stats: [{ key: "debit", value: tb.totals.closingDebit, type: "money" }, { key: "credit", value: tb.totals.closingCredit, type: "money" },
     { key: "difference", value: tb.difference, type: "money" }, { key: "balanced", value: tb.balanced ? "yes" : "no" }],
-    sections: [{ columns: [col("code"), col("account"), col("openingDebit", "money"), col("openingCredit", "money"), col("debit", "money"), col("credit", "money"), col("closingDebit", "money"), col("closingCredit", "money")],
-      rows, totals: tb.totals }] };
+    sections: [{ columns: [col("code"), col("account"), col("debit", "money"), col("credit", "money")],
+      rows, totals: { debit: tb.totals.closingDebit, credit: tb.totals.closingCredit } }] };
 });
 acc("gl_summary", [...RANGE, "branch"], async (req, f) => {
   const gl = await generalLedger(req.business.id, { from: f.from, to: f.to, branch: f.branch });

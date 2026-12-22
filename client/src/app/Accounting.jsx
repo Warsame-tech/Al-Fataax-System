@@ -246,7 +246,7 @@ function GeneralLedger() {
   );
 }
 
-/* ---------- trial balance: opening, the period's movements, closing — debits and credits ---------- */
+/* ---------- trial balance: code, account, debit, credit (balances at the end of the period) ---------- */
 function TrialBalance() {
   const { t, lang } = useLanguage();
   const m = useMoney();
@@ -261,27 +261,24 @@ function TrialBalance() {
         <Stats items={[{ label: t("ui.acc.totalDebit"), value: m(data.totals.closingDebit) }, { label: t("ui.acc.totalCredit"), value: m(data.totals.closingCredit) },
           { label: t("ui.acc.status"), tone: data.balanced ? "ok" : "bad",
             value: <><Icon name={data.balanced ? "check" : "alert"} /> {data.balanced ? t("ui.acc.balanced") : fill(t("ui.acc.differenceNote"), { amount: m(data.difference) })}</> }]} />
+        {/* the usual trial balance: each account's balance at the end of the period, in Debit or Credit (accounts at zero left out) */}
         <div className="table-wrap acc-table"><table className="table table--compact acc-tb">
-          <thead>
-            <tr><th rowSpan={2}>{t("ui.acc.code")}</th><th rowSpan={2}>{t("ui.acc.account")}</th><th colSpan={2} className="acc-tb__group">{t("ui.acc.openingCol")}</th><th colSpan={2} className="acc-tb__group">{t("ui.acc.movements")}</th><th colSpan={2} className="acc-tb__group is-closing">{t("ui.acc.closingCol")}</th></tr>
-            <tr>{[0, 1, 2].flatMap((i) => [<th key={`d${i}`} className="num">{t("ui.acc.debit")}</th>, <th key={`c${i}`} className="num">{t("ui.acc.credit")}</th>])}</tr>
-          </thead>
+          <thead><tr><th>{t("ui.acc.code")}</th><th>{t("ui.acc.account")}</th><th className="num">{t("ui.acc.debit")}</th><th className="num">{t("ui.acc.credit")}</th></tr></thead>
           {TYPES.map((ty) => {
-            const rows = data.accounts.filter((a) => a.type === ty);
+            const rows = data.accounts.filter((a) => a.type === ty && (Math.abs(a.closingDebit) > 0.004 || Math.abs(a.closingCredit) > 0.004));
             if (!rows.length) return null;
             return (
               <tbody key={ty}>
-                <tr className="acc-group"><td colSpan={8}>{t(`ui.acc.types.${ty}`)}</td></tr>
+                <tr className="acc-group"><td colSpan={4}>{t(`ui.acc.types.${ty}`)}</td></tr>
                 {rows.map((a) => (
                   <tr key={a.id}><td><code className="action-code">{a.code}</code></td><td>{a.name}</td>
-                    <td className="num muted">{v(a.openingDebit)}</td><td className="num muted">{v(a.openingCredit)}</td><td className="num">{v(a.debit)}</td><td className="num">{v(a.credit)}</td>
-                    <td className="num is-closing"><b>{v(a.closingDebit)}</b></td><td className="num is-closing"><b>{v(a.closingCredit)}</b></td></tr>
+                    <td className="num">{v(a.closingDebit)}</td><td className="num">{v(a.closingCredit)}</td></tr>
                 ))}
               </tbody>
             );
           })}
           <tfoot className="table-summary"><tr><td colSpan={2}>{t("ui.acc.total")}</td>
-            {["openingDebit", "openingCredit", "debit", "credit", "closingDebit", "closingCredit"].map((k) => <td key={k} className="num"><b>{m(data.totals[k])}</b></td>)}</tr>
+            <td className="num"><b>{m(data.totals.closingDebit)}</b></td><td className="num"><b>{m(data.totals.closingCredit)}</b></td></tr>
           </tfoot>
         </table></div>
         <p className="muted acc-note"><Icon name="lock" /> {t("ui.acc.trialHelp")}</p>

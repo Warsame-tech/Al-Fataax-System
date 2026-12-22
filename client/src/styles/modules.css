@@ -2140,10 +2140,9 @@ tr.is-danger td { background: #fff5f5; }
 .acc-table tr.is-clickable { cursor: pointer; }
 .acc-table tr.is-clickable:hover td { background: var(--blue-50); }
 .acc-table tr.is-clickable:hover .acc-go { color: var(--blue); }
-.acc-tb th.acc-tb__group { text-align: center; border-bottom: 1px solid var(--line); }
-.acc-tb td:nth-child(3), .acc-tb td:nth-child(5), .acc-tb td:nth-child(7), .acc-tb thead tr:last-child th:nth-child(1), .acc-tb thead tr:last-child th:nth-child(3), .acc-tb thead tr:last-child th:nth-child(5) { border-left: 1px solid var(--line); }
-.acc-tb .acc-group td { border-left: 0 !important; }
-.acc-tb .is-closing { background: #f7f9ff; }
+/* trial balance: code · account · debit · credit */
+.acc-tb th:nth-child(1), .acc-tb td:nth-child(1) { width: 110px; }
+.acc-tb th.num, .acc-tb td.num { width: 20%; }
 .acc-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: .84rem; }
 .acc-note .icon { flex: none; width: 15px; height: 15px; margin-top: 2px; }
 .acc-pager { display: flex; align-items: center; justify-content: center; gap: 12px; }
