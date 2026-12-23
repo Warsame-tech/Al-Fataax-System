@@ -4,6 +4,7 @@
 import { defaultLocationId } from "../lib/stock.js";
 import { profileFor } from "../lib/businessProfiles.js";
 import { startBatchTracking } from "../lib/batches.js";
+import { CASH_METHOD_NAME, addDefaultWallets } from "../lib/paymentDefaults.js";
 
 const STOCK_PERMS_ADD_EDIT = ["stock.view", "stock.add"];
 const STOCK_PERMS_MANAGER = ["stock.view", "stock.add", "stock.adjust", "stock.transfer", "stock.locations"];
@@ -122,6 +123,21 @@ export const DATA_STEPS = [
     name: "platform_admin_roles_v1",
     async run(db) {
       await db.query("UPDATE platform_admins SET role = 'owner'");
+    }
+  },
+
+  {
+    // Payment methods: the general "Cash" becomes "Cash (Somali shilling)" (same account and history), the general
+    // "Mobile money" is switched off (kept: old sales and receipts point to it), and EVC Plus, E-Dahab and Merchant account
+    // are added. Businesses that have not set up payment methods yet get the new defaults on first use.
+    name: "somali_payment_methods_v1",
+    async run(db) {
+      const [businesses] = await db.query("SELECT DISTINCT business_id id FROM payment_methods");
+      for (const b of businesses) {
+        await db.query("UPDATE payment_methods SET name = ? WHERE business_id = ? AND kind = 'cash' AND name = 'Cash' AND (number IS NULL OR number = '')", [CASH_METHOD_NAME, b.id]);
+        await db.query("UPDATE payment_methods SET is_active = 0 WHERE business_id = ? AND kind = 'mobile_money' AND name = 'Mobile money' AND (number IS NULL OR number = '')", [b.id]);
+        await addDefaultWallets(db, b.id);
+      }
     }
   },
 

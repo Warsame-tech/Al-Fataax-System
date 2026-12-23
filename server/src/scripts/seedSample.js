@@ -17,6 +17,7 @@ import { createInvoice } from "../routes/invoices.js";
 import { createPurchase } from "../routes/purchases.js";
 import { recordEntry } from "../routes/money.js";
 import { receiveCustomerPayment } from "../routes/parties.js";
+import { CASH_METHOD_NAME, addDefaultWallets } from "../lib/paymentDefaults.js";
 
 export const SAMPLE = {
   business: "Hodan Supermarket (SAMPLE)",
@@ -86,12 +87,8 @@ async function main() {
     // POS payment methods (Settings → Payment methods): cash (Somali shilling notes) and the usual Somali mobile wallets,
     // each with its own money account — set here, so the general Cash / Mobile money defaults are not created
     const [[mainCash]] = await conn.query("SELECT id FROM cash_accounts WHERE business_id = ? AND name = 'Main cash'", [bid]);
-    let order = 0;
-    await conn.query("INSERT INTO payment_methods (business_id, name, number, kind, cash_account_id, sort_order) VALUES (?, 'Cash (Somali shilling)', NULL, 'cash', ?, ?)", [bid, mainCash.id, order++]);
-    for (const [name, number] of [["EVC Plus", "617882222"], ["E-Dahab", "992822"], ["Merchant account", "*789*990099*$#"]]) {
-      const [acc] = await conn.query("INSERT INTO cash_accounts (business_id, name, is_default) VALUES (?, ?, 0)", [bid, `${name} (${number})`]);
-      await conn.query("INSERT INTO payment_methods (business_id, name, number, kind, cash_account_id, sort_order) VALUES (?, ?, ?, 'mobile_money', ?, ?)", [bid, name, number, acc.insertId, order++]);
-    }
+    await conn.query("INSERT INTO payment_methods (business_id, name, kind, cash_account_id, sort_order) VALUES (?, ?, 'cash', ?, 0)", [bid, CASH_METHOD_NAME, mainCash.id]);
+    await addDefaultWallets(conn, bid);
     await ensureDefaultRoles(bid, conn);   // Manager / Cashier / Stockkeeper roles, staff linked to them
     return { bid, users, bankId: bank.insertId };
   });

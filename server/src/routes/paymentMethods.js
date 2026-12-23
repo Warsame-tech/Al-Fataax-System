@@ -4,6 +4,7 @@ import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
 import { ah, text, optText, id, withTx, ensureOwned, badRequest, METHODS } from "../lib/http.js";
 import { resolveAccount } from "../lib/ledger.js";
+import { CASH_METHOD_NAME, addDefaultWallets } from "../lib/paymentDefaults.js";
 
 /*
  * POS payment methods, set up per business (Settings → Payment methods):
@@ -32,7 +33,7 @@ async function createAccount(conn, bid, kind, name, number) {
   return { cash_account_id: a.id, bank_account_id: null };
 }
 
-/* First use: Cash, Mobile money and one method per existing bank account. */
+/* First use: Cash (Somali shilling), EVC Plus, E-Dahab, Merchant account (lib/paymentDefaults.js) and one method per existing bank account. */
 export async function ensureDefaultMethods(bid) {
   const [[has]] = await pool.query("SELECT COUNT(*) n FROM payment_methods WHERE business_id = ?", [bid]);
   if (has.n) return;
@@ -40,12 +41,10 @@ export async function ensureDefaultMethods(bid) {
     await conn.query("SELECT business_id FROM business_settings WHERE business_id = ? FOR UPDATE", [bid]); // one seeding at a time
     const [[again]] = await conn.query("SELECT COUNT(*) n FROM payment_methods WHERE business_id = ?", [bid]);
     if (again.n) return;
-    let order = 0;
-    for (const kind of ["cash", "mobile_money"]) {
-      const acc = await resolveAccount(conn, bid, kind, null);
-      await conn.query("INSERT INTO payment_methods (business_id, name, kind, cash_account_id, sort_order) VALUES (?, ?, ?, ?, ?)",
-        [bid, kind === "cash" ? "Cash" : "Mobile money", kind, acc.cash_account_id, order++]);
-    }
+    const cash = await resolveAccount(conn, bid, "cash", null);
+    await conn.query("INSERT INTO payment_methods (business_id, name, kind, cash_account_id, sort_order) VALUES (?, ?, 'cash', ?, 0)", [bid, CASH_METHOD_NAME, cash.cash_account_id]);
+    await addDefaultWallets(conn, bid);
+    let order = 10;
     const [banks] = await conn.query("SELECT id, bank_name, account_number FROM bank_accounts WHERE business_id = ? ORDER BY id", [bid]);
     for (const b of banks) {
       await conn.query("INSERT INTO payment_methods (business_id, name, number, kind, bank_account_id, sort_order) VALUES (?, ?, ?, 'bank', ?, ?)",
