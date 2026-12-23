@@ -20,20 +20,20 @@ const F = (key, en, so, aliases = [], extra = {}) => ({ key, en, so, aliases, ..
 const COMMON = [
   F("name", "Product name", "Magaca alaabta", ["name", "product", "productname", "item", "itemname", "title", "description1", "magaca"], { required: true, width: 30 }),
   F("sku", "SKU", "SKU", ["sku", "code", "itemcode", "productcode", "ref", "reference", "article", "articleno"], { text: true }),
-  F("barcode", "Barcode", "Barcode", ["barcode", "ean", "upc", "gtin", "ean13", "barcodeno"], { text: true, width: 18 }),
-  F("category", "Category", "Qaybta", ["category", "categoryname", "group", "department", "family", "qaybta"]),
-  F("subcategory", "Subcategory", "Qayb-hoosaad", ["subcategory", "subgroup", "subcat"], { hidden: "subcategory" }),
+  F("barcode", "Barcode", "Barcode", ["barcode", "ean", "upc", "gtin", "ean13", "barcodeno", "productbarcode", "itembarcode"], { text: true, width: 18 }),
+  F("category", "Category", "Qaybta", ["category", "categoryname", "group", "department", "family", "qaybta", "productcategory", "qaybtaalaabta"]),
+  F("subcategory", "Subcategory", "Qayb-hoosaad", ["subcategory", "subgroup", "subcat", "productsubcategory", "qaybhoosaadkaalaabta"], { hidden: "subcategory" }),
   F("brand", "Brand", "Summadda", ["brand", "brandname", "make", "manufacturerbrand", "summadda"]),
   F("description", "Description", "Sharaxaad", ["description", "details", "longdescription", "notesdescription", "sharaxaad"], { width: 34, hidden: "description" }),
   F("unit", "Unit", "Halbeegga", ["unit", "uom", "unitofmeasure", "measure", "halbeeg"], { list: "units" }),
-  F("costPrice", "Cost price", "Qiimaha iibsiga", ["cost", "costprice", "purchaseprice", "buyprice", "buyingprice", "unitcost", "purchasecost", "qiimahaiibsiga"], { number: true }),
-  F("sellingPrice", "Retail price", "Qiimaha tafaariiqda", ["price", "sellingprice", "saleprice", "retailprice", "unitprice", "sellprice", "rrp", "qiimaha"], { required: true, number: true }),
+  F("costPrice", "Cost price", "Qiimaha iibsiga", ["cost", "costprice", "purchaseprice", "buyprice", "buyingprice", "unitcost", "purchasecost", "qiimahaiibsiga", "productcostprice", "productcost"], { number: true }),
+  F("sellingPrice", "Retail price", "Qiimaha tafaariiqda", ["price", "sellingprice", "saleprice", "retailprice", "unitprice", "sellprice", "rrp", "qiimaha", "productsellingprice", "productprice", "qiimahaiibka"], { required: true, number: true }),
   F("wholesalePrice", "Wholesale price", "Qiimaha jumladda", ["wholesale", "wholesaleprice", "tradeprice", "bulkprice"], { number: true }),
   F("minPrice", "Minimum selling price", "Qiimaha ugu hooseeya", ["minprice", "minimumprice", "minsellingprice", "floorprice", "lowestprice"], { number: true }),
   F("minStock", "Low stock alert", "Digniinta kayd yar", ["minstock", "reorderlevel", "reorderpoint", "lowstock", "alertlevel", "minimumstock", "safetystock"], { number: true }),
-  F("openingStock", "Opening stock", "Kaydka furitaanka", ["stock", "qty", "quantity", "onhand", "quantityonhand", "instock", "openingstock", "currentstock", "stockqty", "kayd"], { number: true }),
+  F("openingStock", "Opening stock", "Kaydka furitaanka", ["stock", "qty", "quantity", "onhand", "quantityonhand", "instock", "openingstock", "currentstock", "stockqty", "kayd", "productopeningquantity", "openingquantity", "productquantity", "productstock", "tiradafuritaanka"], { number: true }),
   F("status", "Status", "Xaaladda", ["status", "active", "isactive", "enabled", "xaaladda"], { list: "status" }),
-  F("image", "Photo", "Sawirka", ["image", "photo", "picture", "imageurl", "photourl", "img", "imagelink", "thumbnail", "sawir", "sawirka"], { width: 24 })
+  F("image", "Photo", "Sawirka", ["image", "photo", "picture", "imageurl", "photourl", "img", "imagelink", "thumbnail", "sawir", "sawirka", "productimage", "productphoto", "productpicture", "sawirkaalaabta"], { width: 24 })
 ];
 const VARIANT = {
   size: F("size", "Size", "Cabbirka", ["size", "volume", "weight", "capacity", "cabbir"]),
@@ -125,8 +125,18 @@ export function suggestMapping(headers, fields, labels = {}) {
     if (f) { map[i] = f.key; used.add(f.key); }
   });
   pass((f, n) => n === norm(labels[f.key]) || n === norm(f.en) || n === norm(f.so) || n === norm(f.key));
-  pass((f, n) => f.aliases.includes(n));
-  pass((f, n) => n.length > 3 && f.aliases.some((a) => a.length > 3 && (n.includes(a) || a.includes(n))));
+  pass((f, n) => f.aliases.includes(n) || f.aliases.some((a) => n === a + "usd" || n.replace(/(usd|sos|eur|kes|etb|aed)$/, "") === a));
+  headers.forEach((h, i) => {
+    if (map[i] !== undefined) return;
+    const n = norm(h);
+    if (n.length <= 3) return;
+    let best = null, len = 0;
+    for (const f of fields) {
+      if (used.has(f.key)) continue;
+      for (const a of f.aliases) if (a.length > 3 && a.length > len && (n.includes(a) || a.includes(n))) { best = f; len = a.length; }
+    }
+    if (best) { map[i] = best.key; used.add(best.key); }
+  });
   return map;
 }
 
@@ -177,42 +187,68 @@ export function readLabels(raw, fields) {
   return out;
 }
 
-/* ---------------- the template ---------------- */
-export function buildTemplate(profile, { lang = "en", categories = [], units = null, labels = {} } = {}) {
+/* ---------------- the template ----------------
+ * One "Products" sheet in the import format: Product Name · Product Barcode · Product Image · Product Category ·
+ * Product Subcategory · Product Cost Price (USD) · Product Selling Price (USD) · Product Opening Quantity — dark header,
+ * filters, tall rows for a picture in each Product Image cell. Columns the business type does not use are left out;
+ * after them come only the columns a business type needs (pharmacy: generic name, Rx…; electronics: IMEI tracking…;
+ * jewelry, restaurant, fabric, fashion sizes / colours). Other columns (SKU, brand, unit, …) can still be added to a
+ * file: they are recognised by their names.
+ */
+const TEMPLATE = [
+  { key: "name", en: "Product Name", so: "Magaca Alaabta", width: 43 },
+  { key: "barcode", en: "Product Barcode", so: "Barcode-ka Alaabta", width: 20, text: true },
+  { key: "image", en: "Product Image", so: "Sawirka Alaabta", width: 22 },
+  { key: "category", en: "Product Category", so: "Qaybta Alaabta", width: 20 },
+  { key: "subcategory", en: "Product Subcategory", so: "Qayb-hoosaadka Alaabta", width: 22 },
+  { key: "costPrice", en: "Product Cost Price ({c})", so: "Qiimaha Iibsiga ({c})", width: 22, money: true },
+  { key: "sellingPrice", en: "Product Selling Price ({c})", so: "Qiimaha Iibka ({c})", width: 24, money: true },
+  { key: "openingStock", en: "Product Opening Quantity", so: "Tirada Furitaanka", width: 24, number: true }
+];
+const COMMON_KEYS = new Set(COMMON.map((f) => f.key));
+const VARIANT_KEYS = new Set(Object.keys(VARIANT));
+export function buildTemplate(profile, { lang = "en", categories = [], currency = "USD", labels = {} } = {}) {
   const L = lang === "so" ? "so" : "en";
+  const cur = String(currency || "USD").replace(/[^A-Za-z]/g, "").slice(0, 5).toUpperCase() || "USD";
   const fields = importFields(profile);
+  const keys = new Set(fields.map((f) => f.key));
   const lists = {
-    units: units || profile.units || UNITS, yesno: YES_NO[L], status: L === "so" ? ["Firfircoon", "La kaydiyay"] : ["Active", "Archived"],
-    tracking: ["Quantity", "Serial", "IMEI", "Serial + IMEI"], pricing: L === "so" ? ["Go'an", "Miisaan"] : ["Fixed", "By weight"],
-    making: L === "so" ? ["Garaamkii", "Go'an"] : ["Per gram", "Fixed"], kinds: profile.itemKinds || []
+    yesno: YES_NO[L], tracking: ["Quantity", "Serial", "IMEI", "Serial + IMEI"], pricing: L === "so" ? ["Go'an", "Miisaan"] : ["Fixed", "By weight"],
+    making: L === "so" ? ["Garaamkii", "Go'an"] : ["Per gram", "Fixed"], kinds: profile.itemKinds || [], units: profile.units || UNITS,
+    status: L === "so" ? ["Firfircoon", "La kaydiyay"] : ["Active", "Archived"]
   };
-  const columns = fields.map((f) => { const header = labels[f.key] || f[L]; return { header, width: f.width || (header.length > 16 ? header.length + 4 : 18), text: f.text, required: f.required,
-    list: f.list ? lists[f.list] : f.key === "category" && categories.length ? `Lists!$A$2:$A${categories.length + 1}` : undefined }; });
+  const columns = TEMPLATE.filter((c) => keys.has(c.key)).map((c) => ({ header: c[L].replace("{c}", cur), width: c.width, text: c.text, money: c.money,
+    list: c.key === "category" && categories.length ? `Lists!$A$2:$A${categories.length + 1}` : undefined }));
+  // the business type's own columns (sizes / colours only for fashion, where they make the variants)
+  for (const f of fields.filter((x) => !COMMON_KEYS.has(x.key) && (profile.fashion || !VARIANT_KEYS.has(x.key)))) {
+    const header = labels[f.key] || f[L];
+    columns.push({ header, width: f.width || Math.max(18, header.length + 4), text: f.text, list: f.list ? lists[f.list] : undefined });
+  }
   const help = L === "so" ? [
     ["Sida loo buuxiyo"],
     ["1. Ku qor alaab kasta hal saf (row) xaashida \"Products\". Ha beddelin magacyada tiirarka (safka 1aad)."],
-    ["2. Tiirarka oranjiga ah waa qasab: Magaca alaabta iyo Qiimaha tafaariiqda. Kuwa kale waa ikhtiyaari."],
-    ["3. Sawirka: geli sawir unugga (Insert → Pictures → Place in Cell), ama qor link (https://…, link Google Drive oo la wadaagay \"Anyone with the link\" waa shaqeynayaa), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
+    ["2. Waa qasab: Magaca Alaabta iyo Qiimaha Iibka. Kuwa kale waa ikhtiyaari."],
+    ["3. Sawirka Alaabta: geli sawir unugga (Insert → Pictures → Place in Cell, ama Insert → Pictures → This Device kadibna dul dhig unugga), ama qor link (https://…, link Google Drive oo la wadaagay \"Anyone with the link\" waa shaqeynayaa), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
     ["   Sida ugu fudud: sawir kasta u bixi magaca alaabtiisa (tusaale \"Shampoo Cas.jpg\" alaabta \"Shampoo Cas\"), tiirka Sawirka banaan u daa, kadibna marka aad soo dejinayso dooro dhammaan sawirrada. Si toos ah ayay isugu xirmayaan."],
-    ["4. Kaydka furitaanka: tirada aad hadda haysato (ikhtiyaari)."],
-    ["5. Qaybaha iyo summadaha cusub si toos ah ayaa loo abuurayaa."],
+    ["4. Tirada Furitaanka: tirada aad hadda haysato (ikhtiyaari)."],
+    ["5. Qaybaha iyo qayb-hoosaadyada cusub si toos ah ayaa loo abuurayaa."],
     ["6. Kaydi faylka (.xlsx), kadibna Alaabta → Soo dejin & dhoofin → Soo deji alaab."]
   ] : [
     ["How to fill this template"],
     ["1. One product per row on the \"Products\" sheet. Do not change the column names (row 1)."],
-    ["2. Orange columns are required: Product name and Retail price. All others are optional."],
-    ["3. Photo: put a picture in the cell (Insert → Pictures → Place in Cell), or a web link (https://…; a Google Drive link shared as \"Anyone with the link\" works), or the file name of a photo you will choose when importing."],
-    ["   Easiest: name each photo after its product (for example \"Red Shampoo.jpg\" for the product \"Red Shampoo\"), leave the Photo column empty, and choose all the photos when importing. They are matched by name."],
-    ["4. Opening stock: the quantity you have now (optional)."],
-    ["5. New categories and brands are created automatically."],
+    ["2. Required: Product Name and Product Selling Price. All others are optional."],
+    ["3. Product Image: put a picture in the cell (Insert → Pictures → Place in Cell, or Insert → Pictures → This Device and place it over the cell), or a web link (https://…; a Google Drive link shared as \"Anyone with the link\" works), or the file name of a photo you will choose when importing."],
+    ["   Easiest: name each photo after its product (for example \"Red Shampoo.jpg\" for the product \"Red Shampoo\"), leave Product Image empty, and choose all the photos when importing. They are matched by name."],
+    ["4. Product Opening Quantity: the quantity you have now (optional)."],
+    ["5. New categories and subcategories are created automatically."],
     ["6. Save the file (.xlsx), then Products → Import & export → Import products."]
   ];
   const sheets = [
-    { name: "Products", columns, rows: [], freeze: true },
+    { name: "Products", columns, rows: [], freeze: true, look: "import" },
     { name: L === "so" ? "Tilmaamo" : "Instructions", columns: [{ header: help[0][0], width: 120 }], rows: help.slice(1), wrap: true }
   ];
   if (categories.length) sheets.push({ name: "Lists", columns: [{ header: L === "so" ? "Qaybaha" : "Categories", width: 30 }], rows: categories.map((c) => [c]) });
-  return writeXlsx(sheets);
+  return writeXlsx(sheets, { money: cur === "USD" ? '"$"#,##0.00' : "#,##0.00" });
 }
 
 /* ---------------- files kept between the steps (30 minutes, in memory) ---------------- */
