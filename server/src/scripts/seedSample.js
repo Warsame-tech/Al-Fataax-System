@@ -83,6 +83,15 @@ async function main() {
     await conn.query("INSERT INTO business_settings (business_id, invoice_footer) VALUES (?, 'Thank you for shopping with Hodan Supermarket. (SAMPLE)')", [bid]);
     await conn.query("INSERT INTO cash_accounts (business_id, name, is_default) VALUES (?, 'Main cash', 1), (?, 'Mobile money', 0)", [bid, bid]);
     const [bank] = await conn.query("INSERT INTO bank_accounts (business_id, bank_name, account_name, account_number) VALUES (?, 'Salaam Bank', 'Hodan Supermarket', 'SAMPLE-0001')", [bid]);
+    // POS payment methods (Settings → Payment methods): cash (Somali shilling notes) and the usual Somali mobile wallets,
+    // each with its own money account — set here, so the general Cash / Mobile money defaults are not created
+    const [[mainCash]] = await conn.query("SELECT id FROM cash_accounts WHERE business_id = ? AND name = 'Main cash'", [bid]);
+    let order = 0;
+    await conn.query("INSERT INTO payment_methods (business_id, name, number, kind, cash_account_id, sort_order) VALUES (?, 'Cash (Somali shilling)', NULL, 'cash', ?, ?)", [bid, mainCash.id, order++]);
+    for (const [name, number] of [["EVC Plus", "617882222"], ["E-Dahab", "992822"], ["Merchant account", "*789*990099*$#"]]) {
+      const [acc] = await conn.query("INSERT INTO cash_accounts (business_id, name, is_default) VALUES (?, ?, 0)", [bid, `${name} (${number})`]);
+      await conn.query("INSERT INTO payment_methods (business_id, name, number, kind, cash_account_id, sort_order) VALUES (?, ?, ?, 'mobile_money', ?, ?)", [bid, name, number, acc.insertId, order++]);
+    }
     await ensureDefaultRoles(bid, conn);   // Manager / Cashier / Stockkeeper roles, staff linked to them
     return { bid, users, bankId: bank.insertId };
   });
