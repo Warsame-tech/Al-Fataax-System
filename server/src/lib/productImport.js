@@ -187,68 +187,42 @@ export function readLabels(raw, fields) {
   return out;
 }
 
-/* ---------------- the template ----------------
- * One "Products" sheet in the import format: Product Name · Product Barcode · Product Image · Product Category ·
- * Product Subcategory · Product Cost Price (USD) · Product Selling Price (USD) · Product Opening Quantity — dark header,
- * filters, tall rows for a picture in each Product Image cell. Columns the business type does not use are left out;
- * after them come only the columns a business type needs (pharmacy: generic name, Rx…; electronics: IMEI tracking…;
- * jewelry, restaurant, fabric, fashion sizes / colours). Other columns (SKU, brand, unit, …) can still be added to a
- * file: they are recognised by their names.
- */
-const TEMPLATE = [
-  { key: "name", en: "Product Name", so: "Magaca Alaabta", width: 43 },
-  { key: "barcode", en: "Product Barcode", so: "Barcode-ka Alaabta", width: 20, text: true },
-  { key: "image", en: "Product Image", so: "Sawirka Alaabta", width: 22 },
-  { key: "category", en: "Product Category", so: "Qaybta Alaabta", width: 20 },
-  { key: "subcategory", en: "Product Subcategory", so: "Qayb-hoosaadka Alaabta", width: 22 },
-  { key: "costPrice", en: "Product Cost Price ({c})", so: "Qiimaha Iibsiga ({c})", width: 22, money: true },
-  { key: "sellingPrice", en: "Product Selling Price ({c})", so: "Qiimaha Iibka ({c})", width: 24, money: true },
-  { key: "openingStock", en: "Product Opening Quantity", so: "Tirada Furitaanka", width: 24, number: true }
-];
-const COMMON_KEYS = new Set(COMMON.map((f) => f.key));
-const VARIANT_KEYS = new Set(Object.keys(VARIANT));
-export function buildTemplate(profile, { lang = "en", categories = [], currency = "USD", labels = {} } = {}) {
+/* ---------------- the template ---------------- */
+export function buildTemplate(profile, { lang = "en", categories = [], units = null, labels = {} } = {}) {
   const L = lang === "so" ? "so" : "en";
-  const cur = String(currency || "USD").replace(/[^A-Za-z]/g, "").slice(0, 5).toUpperCase() || "USD";
   const fields = importFields(profile);
-  const keys = new Set(fields.map((f) => f.key));
   const lists = {
-    yesno: YES_NO[L], tracking: ["Quantity", "Serial", "IMEI", "Serial + IMEI"], pricing: L === "so" ? ["Go'an", "Miisaan"] : ["Fixed", "By weight"],
-    making: L === "so" ? ["Garaamkii", "Go'an"] : ["Per gram", "Fixed"], kinds: profile.itemKinds || [], units: profile.units || UNITS,
-    status: L === "so" ? ["Firfircoon", "La kaydiyay"] : ["Active", "Archived"]
+    units: units || profile.units || UNITS, yesno: YES_NO[L], status: L === "so" ? ["Firfircoon", "La kaydiyay"] : ["Active", "Archived"],
+    tracking: ["Quantity", "Serial", "IMEI", "Serial + IMEI"], pricing: L === "so" ? ["Go'an", "Miisaan"] : ["Fixed", "By weight"],
+    making: L === "so" ? ["Garaamkii", "Go'an"] : ["Per gram", "Fixed"], kinds: profile.itemKinds || []
   };
-  const columns = TEMPLATE.filter((c) => keys.has(c.key)).map((c) => ({ header: c[L].replace("{c}", cur), width: c.width, text: c.text, money: c.money,
-    list: c.key === "category" && categories.length ? `Lists!$A$2:$A${categories.length + 1}` : undefined }));
-  // the business type's own columns (sizes / colours only for fashion, where they make the variants)
-  for (const f of fields.filter((x) => !COMMON_KEYS.has(x.key) && (profile.fashion || !VARIANT_KEYS.has(x.key)))) {
-    const header = labels[f.key] || f[L];
-    columns.push({ header, width: f.width || Math.max(18, header.length + 4), text: f.text, list: f.list ? lists[f.list] : undefined });
-  }
+  const columns = fields.map((f) => { const header = labels[f.key] || f[L]; return { header, width: f.width || (header.length > 16 ? header.length + 4 : 18), text: f.text, required: f.required,
+    list: f.list ? lists[f.list] : f.key === "category" && categories.length ? `Lists!$A$2:$A${categories.length + 1}` : undefined }; });
   const help = L === "so" ? [
     ["Sida loo buuxiyo"],
     ["1. Ku qor alaab kasta hal saf (row) xaashida \"Products\". Ha beddelin magacyada tiirarka (safka 1aad)."],
-    ["2. Waa qasab: Magaca Alaabta iyo Qiimaha Iibka. Kuwa kale waa ikhtiyaari."],
-    ["3. Sawirka Alaabta: geli sawir unugga (Insert → Pictures → Place in Cell, ama Insert → Pictures → This Device kadibna dul dhig unugga), ama qor link (https://…, link Google Drive oo la wadaagay \"Anyone with the link\" waa shaqeynayaa), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
+    ["2. Tiirarka oranjiga ah waa qasab: Magaca alaabta iyo Qiimaha tafaariiqda. Kuwa kale waa ikhtiyaari."],
+    ["3. Sawirka: geli sawir unugga (Insert → Pictures → Place in Cell), ama qor link (https://…, link Google Drive oo la wadaagay \"Anyone with the link\" waa shaqeynayaa), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
     ["   Sida ugu fudud: sawir kasta u bixi barcode-ka alaabtiisa (tusaale \"737730.jpg\" alaabta barcode-keedu yahay 737730) ama magaceeda (\"Shampoo Cas.jpg\"), tiirka Sawirka banaan u daa, kadibna marka aad soo dejinayso dooro dhammaan sawirrada. Si toos ah ayay isugu xirmayaan."],
-    ["4. Tirada Furitaanka: tirada aad hadda haysato (ikhtiyaari)."],
-    ["5. Qaybaha iyo qayb-hoosaadyada cusub si toos ah ayaa loo abuurayaa."],
+    ["4. Kaydka furitaanka: tirada aad hadda haysato (ikhtiyaari)."],
+    ["5. Qaybaha iyo summadaha cusub si toos ah ayaa loo abuurayaa."],
     ["6. Kaydi faylka (.xlsx), kadibna Alaabta → Soo dejin & dhoofin → Soo deji alaab."]
   ] : [
     ["How to fill this template"],
     ["1. One product per row on the \"Products\" sheet. Do not change the column names (row 1)."],
-    ["2. Required: Product Name and Product Selling Price. All others are optional."],
-    ["3. Product Image: put a picture in the cell (Insert → Pictures → Place in Cell, or Insert → Pictures → This Device and place it over the cell), or a web link (https://…; a Google Drive link shared as \"Anyone with the link\" works), or the file name of a photo you will choose when importing."],
-    ["   Easiest: name each photo after its product's barcode (for example \"737730.jpg\" for the product with barcode 737730) or its name (\"Red Shampoo.jpg\"), leave Product Image empty, and choose all the photos when importing. They are matched automatically."],
-    ["4. Product Opening Quantity: the quantity you have now (optional)."],
-    ["5. New categories and subcategories are created automatically."],
+    ["2. Orange columns are required: Product name and Retail price. All others are optional."],
+    ["3. Photo: put a picture in the cell (Insert → Pictures → Place in Cell), or a web link (https://…; a Google Drive link shared as \"Anyone with the link\" works), or the file name of a photo you will choose when importing."],
+    ["   Easiest: name each photo after its product's barcode (for example \"737730.jpg\" for the product with barcode 737730) or its name (\"Red Shampoo.jpg\"), leave the Photo column empty, and choose all the photos when importing. They are matched automatically."],
+    ["4. Opening stock: the quantity you have now (optional)."],
+    ["5. New categories and brands are created automatically."],
     ["6. Save the file (.xlsx), then Products → Import & export → Import products."]
   ];
   const sheets = [
-    { name: "Products", columns, rows: [], freeze: true, look: "import" },
+    { name: "Products", columns, rows: [], freeze: true },
     { name: L === "so" ? "Tilmaamo" : "Instructions", columns: [{ header: help[0][0], width: 120 }], rows: help.slice(1), wrap: true }
   ];
   if (categories.length) sheets.push({ name: "Lists", columns: [{ header: L === "so" ? "Qaybaha" : "Categories", width: 30 }], rows: categories.map((c) => [c]) });
-  return writeXlsx(sheets, { money: cur === "USD" ? '"$"#,##0.00' : "#,##0.00" });
+  return writeXlsx(sheets);
 }
 
 /* ---------------- files kept between the steps (30 minutes, in memory) ---------------- */

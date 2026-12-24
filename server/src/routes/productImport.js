@@ -47,7 +47,7 @@ router.get("/template", requirePerm("products.edit"), ah(async (req, res) => {
   const lang = req.query.lang === "so" ? "so" : "en";
   const [cats] = await pool.query("SELECT name FROM categories WHERE business_id = ? ORDER BY name LIMIT 500", [req.business.id]);
   const categories = [...new Set([...cats.map((c) => c.name), ...Object.keys(req.business.profile.categories || {})])].slice(0, 500);
-  const buf = buildTemplate(req.business.profile, { lang, categories, currency: req.business.currency, labels: readLabels(req.query.labels, fieldsOf(req)) });
+  const buf = buildTemplate(req.business.profile, { lang, categories, labels: readLabels(req.query.labels, fieldsOf(req)) });
   res.set({
     "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "Content-Disposition": `attachment; filename="${lang === "so" ? "alaabta-template" : "products-template"}.xlsx"`
