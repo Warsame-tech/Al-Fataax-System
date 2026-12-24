@@ -229,7 +229,7 @@ export function buildTemplate(profile, { lang = "en", categories = [], currency 
     ["1. Ku qor alaab kasta hal saf (row) xaashida \"Products\". Ha beddelin magacyada tiirarka (safka 1aad)."],
     ["2. Waa qasab: Magaca Alaabta iyo Qiimaha Iibka. Kuwa kale waa ikhtiyaari."],
     ["3. Sawirka Alaabta: geli sawir unugga (Insert → Pictures → Place in Cell, ama Insert → Pictures → This Device kadibna dul dhig unugga), ama qor link (https://…, link Google Drive oo la wadaagay \"Anyone with the link\" waa shaqeynayaa), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
-    ["   Sida ugu fudud: sawir kasta u bixi magaca alaabtiisa (tusaale \"Shampoo Cas.jpg\" alaabta \"Shampoo Cas\"), tiirka Sawirka banaan u daa, kadibna marka aad soo dejinayso dooro dhammaan sawirrada. Si toos ah ayay isugu xirmayaan."],
+    ["   Sida ugu fudud: sawir kasta u bixi barcode-ka alaabtiisa (tusaale \"737730.jpg\" alaabta barcode-keedu yahay 737730) ama magaceeda (\"Shampoo Cas.jpg\"), tiirka Sawirka banaan u daa, kadibna marka aad soo dejinayso dooro dhammaan sawirrada. Si toos ah ayay isugu xirmayaan."],
     ["4. Tirada Furitaanka: tirada aad hadda haysato (ikhtiyaari)."],
     ["5. Qaybaha iyo qayb-hoosaadyada cusub si toos ah ayaa loo abuurayaa."],
     ["6. Kaydi faylka (.xlsx), kadibna Alaabta → Soo dejin & dhoofin → Soo deji alaab."]
@@ -238,7 +238,7 @@ export function buildTemplate(profile, { lang = "en", categories = [], currency 
     ["1. One product per row on the \"Products\" sheet. Do not change the column names (row 1)."],
     ["2. Required: Product Name and Product Selling Price. All others are optional."],
     ["3. Product Image: put a picture in the cell (Insert → Pictures → Place in Cell, or Insert → Pictures → This Device and place it over the cell), or a web link (https://…; a Google Drive link shared as \"Anyone with the link\" works), or the file name of a photo you will choose when importing."],
-    ["   Easiest: name each photo after its product (for example \"Red Shampoo.jpg\" for the product \"Red Shampoo\"), leave Product Image empty, and choose all the photos when importing. They are matched by name."],
+    ["   Easiest: name each photo after its product's barcode (for example \"737730.jpg\" for the product with barcode 737730) or its name (\"Red Shampoo.jpg\"), leave Product Image empty, and choose all the photos when importing. They are matched automatically."],
     ["4. Product Opening Quantity: the quantity you have now (optional)."],
     ["5. New categories and subcategories are created automatically."],
     ["6. Save the file (.xlsx), then Products → Import & export → Import products."]

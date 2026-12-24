@@ -140,9 +140,9 @@ function readMapping(raw, headers, fields) {
  * where a row's photo comes from, in this order:
  *   1. a picture in the file (in the Photo cell, or anywhere in the row when no column is matched to Photo)
  *   2. the Photo cell: a web link (Google Drive / Dropbox share links work too) or the name of a chosen photo
- *   3. a chosen photo named like the product ("Red Shampoo.jpg" for the product "Red Shampoo")
+ *   3. a chosen photo named after the product's barcode ("6001234567890.jpg"), SKU, or name ("Red Shampoo.jpg")
  */
-function photoSource(s, row, mapping, value, productName) {
+function photoSource(s, row, mapping, value, product = {}) {
   const pics = s.pictures.get(row.line);
   const photoCol = Object.entries(mapping).find(([, k]) => k === "image")?.[0];
   if (pics) {
@@ -154,7 +154,7 @@ function photoSource(s, row, mapping, value, productName) {
     return link.bad ? { bad: link.bad } : { url: link.url, drive: link.drive };
   }
   const chosen = (v) => { const k = photoKey(String(v || "").replace(/^.*[\\/]/, "")); return k ? s.photos.get(k) : null; };
-  const found = (value && chosen(value)) || chosen(productName);
+  const found = (value && chosen(value)) || chosen(product.barcode) || chosen(product.sku) || chosen(product.name);
   if (found) return { buf: found.buf, key: photoKey(found.name) };
   return value ? { missing: value } : null;
 }
@@ -179,7 +179,7 @@ async function processRows(req, s, mapping, { save }) {
   const job = s.job;
   const prepared = s.rows.map((row) => {
     const { body, image, supplier } = rowToBody(row.cells, mapping, fields);
-    return { row, body, image, supplier, src: photoSource(s, row, mapping, image, body.name), warnings: [] };
+    return { row, body, image, supplier, src: photoSource(s, row, mapping, image, body), warnings: [] };
   });
   // chosen photos that no row uses (name not like any product or Photo cell): listed so they can be renamed
   const used = new Set(prepared.map((p) => p.src?.key).filter(Boolean));
