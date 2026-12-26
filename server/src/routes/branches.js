@@ -2,15 +2,16 @@ import { Router } from "express";
 import { pool } from "../config/db.js";
 import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
-import { ah, id, text, optText, withTx, ensureOwned, badRequest, conflict, num, round2, range } from "../lib/http.js";
+import { ah, id, withTx, conflict, num, round2, range } from "../lib/http.js";
 import { sp } from "../lib/procs.js";
-import { branchesOf, forgetBranches, createBranch } from "../lib/branches.js";
-import { checkBranchLimit } from "../lib/platform.js";
+import { branchesOf } from "../lib/branches.js";
 
 /*
- * Branches (lib/branches.js): the owner adds branches, each selling from its own stock location; staff are assigned to a
- * branch (or work in all of them); reports compare the branches and add them up (consolidated).
- *   GET /api/branches · POST /api/branches · PUT /api/branches/:id          (settings.edit)
+ * Branches (lib/branches.js): Faatix (the super admin) adds and changes a business's branches — all of them in the
+ * business's one database, each selling from its own stock location. The owner assigns staff to branches (Staff page)
+ * and compares the branches (Reports → Branches, consolidated total).
+ *   GET /api/branches                       the list (the header's branch picker, filters)
+ *   POST / PUT /api/branches                403 branchesByFaatix
  *   GET /api/branches/staff · PUT /api/branches/staff/:userId { branchId, extraBranchIds? }  (staff.manage)
  *     branchId: the staff member's own branch (null = all branches); extraBranchIds: other branches they may open
  *     (user_branch_access) — then they work only in those branches (enforced in middleware/auth.js)
@@ -31,51 +32,9 @@ router.get("/", ah(async (req, res) => {
     isMain: Boolean(b.is_main), isActive: Boolean(b.is_active), staff: Number(b.staff), locations: Number(b.locations) })), current: req.branch.filterId, fixed: req.branch.fixed });
 }));
 
-function readBranch(b) {
-  const d = { name: text(b.name, 100), code: optText(b.code, 20)?.toUpperCase().replace(/[^A-Z0-9_-]/g, "") || null, managerUserId: id(b.managerUserId) || null,
-    address: optText(b.address, 200), phone: optText(b.phone, 30), sellLocationId: id(b.sellLocationId) };
-  if (!d.name) throw badRequest({ name: "required" });
-  return d;
-}
-/** the branch manager must be an active user of this business */
-async function checkManager(db, businessId, userId) {
-  if (!userId) return;
-  const [[u]] = await db.query("SELECT id FROM users WHERE id = ? AND business_id = ? AND status = 'active'", [userId, businessId]);
-  if (!u) throw badRequest({ managerUserId: "required" });
-}
-const nameTaken = (err) => (err.code === "ER_DUP_ENTRY" ? badRequest({ name: "branchNameTaken" }) : err);
-
-/** POST { name, address?, phone?, sellLocationId? } — without a selling location, a shop location of the same name is made */
-router.post("/", requirePerm("settings.edit"), ah(async (req, res) => {
-  const d = readBranch(req.body || {});
-  await checkManager(pool, req.business.id, d.managerUserId);
-  await branchesOf(pool, req.business.id);   // the main branch exists first, so it counts
-  await checkBranchLimit(pool, req.business.id);   // Faatix may limit the business's branches (lib/platform.js)
-  try {
-    res.status(201).json(await createBranch(req.business.id, d, { userId: req.user.id, ip: req.ip }));
-  } catch (err) { throw nameTaken(err); }
-}));
-
-router.put("/:id", requirePerm("settings.edit"), ah(async (req, res) => {
-  const d = readBranch(req.body || {});
-  const active = req.body?.isActive !== false;
-  await checkManager(pool, req.business.id, d.managerUserId);
-  try {
-    await withTx(async (conn) => {
-      const b = await ensureOwned(conn, "branches", id(req.params.id), req.business.id, true);
-      if (b.is_main && !active) throw conflict("mainBranchActive");
-      if (d.sellLocationId) {
-        await ensureOwned(conn, "stock_locations", d.sellLocationId, req.business.id);
-        await conn.query("UPDATE stock_locations SET branch_id = ? WHERE id = ?", [b.id, d.sellLocationId]);
-      }
-      await conn.query("UPDATE branches SET name = ?, code = ?, manager_user_id = ?, address = ?, phone = ?, sell_location_id = COALESCE(?, sell_location_id), is_active = ? WHERE id = ?",
-        [d.name, d.code, d.managerUserId, d.address, d.phone, d.sellLocationId, active ? 1 : 0, b.id]);
-      await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "branch.changed", entity: "branch", entityId: b.id, meta: { ...d, active }, ip: req.ip });
-    });
-    forgetBranches(req.business.id);
-    res.json({ code: "saved" });
-  } catch (err) { throw nameTaken(err); }
-}));
+/* Branches are added and changed by Faatix (super admin → Branches: routes/adminTenancy.js), never by the business. */
+router.post("/", (req, res) => res.status(403).json({ code: "branchesByFaatix" }));
+router.put("/:id", (req, res) => res.status(403).json({ code: "branchesByFaatix" }));
 
 /* ---------- which branch each staff member works in ---------- */
 router.get("/staff", requirePerm("staff.manage"), ah(async (req, res) => {

@@ -69,8 +69,12 @@ from the core (`corePool`).
 
 ## Branches
 
-All branches of a business share its database. Branch limit per business: `businesses.max_branches`
-(Super admin → Branch overview / business page; empty = no limit) — checked by the API when a branch is added (`branchLimit`).
+All branches of a business share its database. **Only Faatix adds and changes branches**: Super admin → Branches
+(add, edit name / code / address / phone / open, delete an empty branch; `routes/adminTenancy.js`). The business app has no
+Branches page, and `POST` / `PUT /api/branches` answer 403 `branchesByFaatix`. In the business app: the header branch picker,
+Staff & roles → **Branches** tab (which branch each staff member works in; shown with 2+ branches) and Reports → **Branches**
+(each branch and the consolidated total). Branch limit per business: `businesses.max_branches`
+(Super admin → Branch overview / business page; empty = no limit) — checked when a branch is added or reopened (`branchLimit`).
 Staff: own branch (`business_user_roles.branch_id`) plus extra branches (`user_branch_access`); with extra branches they
 switch only between those (enforced in `middleware/auth.js`). Owners always see all branches. Branches have a code and a manager.
 

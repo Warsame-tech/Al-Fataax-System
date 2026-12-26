@@ -69,7 +69,7 @@ const en = {
     belowMinCut: "This is shorter than the shortest cut for this fabric.", rollReserved: "Part of this roll is held for an order. Release the hold first.",
     returnTooLong: "That is more than can come back from this line ({available} m).", notReserved: "Nothing is held on this roll.",
     belowReserved: "The measured length is less than what is held for orders.", notFabric: "Only fabric cut from a roll can be returned by length.",
-    branchNameTaken: "Another branch already has this name.", mainBranchActive: "The main branch can't be closed.", ownerAllBranches: "The owner always works in all branches.",
+    branchNameTaken: "Another branch already has this name.", mainBranchActive: "The main branch can't be closed.", branchesByFaatix: "Branches are added and changed by Faatix. Please contact Faatix support.", ownerAllBranches: "The owner always works in all branches.",
     branchTransferNotAllowed: "You aren't allowed to move stock to another branch. Ask a manager.",
     loginLinked: "That login already belongs to another employee.", notAnEmployee: "You are not set up as an employee.", alreadyClockedIn: "You are already clocked in.", notClockedIn: "You are not clocked in.",
     payrollPaid: "This payroll is already paid.", moreThanPay: "Deductions can't be more than the pay.",
@@ -585,7 +585,7 @@ const en = {
     userDeleted: "{name}'s account was deleted.", userDisabled: "{name} can no longer sign in.", userEnabled: "{name} can sign in again.",
     typeConfirm: "Delete the business type {name}?",
     addBranch: "Add branch", deleteBranch: "Delete branch", code: "Code (optional)", limitReached: "The branch limit is reached — raise it first.",
-    addBranchHelp: "The branch gets its own stock location. The business's staff can then be assigned to it (Business → Branches).",
+    addBranchHelp: "The branch gets its own stock location. The owner can then assign staff to it (Staff → Branches).", editBranch: "Edit branch", branchSaved: "Branch {name} saved.", branchOpen: "Branch is open",
     branchAdded: "Branch {name} added.", branchDeleted: "Branch {name} deleted.", branchConfirm: "Delete the branch {name} of {business}?"
   },
   del: {
@@ -945,7 +945,7 @@ const en = {
   },
   reports: {
     title: "Reports", choose: "Report",
-    types: { sales: "Sales", profit: "Profit", inventory: "Inventory value", lowStock: "Low stock", receivables: "Customer receivables", payables: "Supplier payables", purchases: "Purchases", expenses: "Expenses", cashflow: "Cash flow", bestSellers: "Best-selling products" },
+    types: { sales: "Sales", profit: "Profit", inventory: "Inventory value", lowStock: "Low stock", receivables: "Customer receivables", payables: "Supplier payables", purchases: "Purchases", expenses: "Expenses", cashflow: "Cash flow", bestSellers: "Best-selling products", branches: "Branches" },
     cols: { date: "Date", count: "Documents", discount: "Discounts", vat: "VAT", total: "Total", label: "Item", amount: "Amount", name: "Name", sku: "SKU", category: "Category", stock: "Stock", costValue: "Value at cost", retailValue: "Value at retail", minStock: "Minimum", status: "Status", phone: "Phone", nextDue: "Next due", overdue: "Overdue", balance: "Balance", number: "Number", supplier: "Supplier", paid: "Paid", moneyIn: "Money in", moneyOut: "Money out", net: "Net", qty: "Qty sold", revenue: "Revenue", profit: "Profit" },
     lines: { grossSales: "Gross sales", discounts: "Discounts", netSales: "Net sales", cogs: "Cost of goods sold", grossProfit: "Gross profit", expenses: "Expenses", otherIncome: "Other income", netProfit: "Net profit" },
     summary: { vat: "VAT collected", salesTotal: "Sales total", documents: "Documents", received: "Money received", netSales: "Net sales", grossProfit: "Gross profit", netProfit: "Net profit", margin: "Gross margin %", products: "Products", costValue: "Value at cost", retailValue: "Value at retail", outOfStock: "Out of stock", lowStock: "Low or out of stock", customers: "Customers", total: "Total", overdue: "Overdue", suppliers: "Suppliers", paid: "Paid", expenses: "Expenses", otherIncome: "Other income", opening: "Opening balance", moneyIn: "Money in", moneyOut: "Money out", closing: "Closing balance", revenue: "Revenue" },
@@ -1126,7 +1126,7 @@ const so = {
     belowMinCut: "Tani way ka gaaban tahay jarista ugu gaaban ee dharkan.", rollReserved: "Qayb duubkan ah ayaa dalab loo hayaa. Marka hore sii dayso haynta.",
     returnTooLong: "Taasi way ka badan tahay inta sadarkan ka soo noqon karta ({available} m).", notReserved: "Duubkan waxba looma hayo.",
     belowReserved: "Dhererka la cabiray wuu ka yar yahay inta dalabyada loo hayo.", notFabric: "Dharka duub laga jaray oo keliya ayaa dherer ahaan loo celin karaa.",
-    branchNameTaken: "Laan kale ayaa horay u leh magacan.", mainBranchActive: "Laanta ugu weyn lama xiri karo.", ownerAllBranches: "Milkiiluhu had iyo jeer wuxuu ka shaqeeyaa laamaha oo dhan.",
+    branchNameTaken: "Laan kale ayaa horay u leh magacan.", mainBranchActive: "Laanta ugu weyn lama xiri karo.", branchesByFaatix: "Laamaha waxaa ku daraya oo beddela Faatix. Fadlan la xiriir taageerada Faatix.", ownerAllBranches: "Milkiiluhu had iyo jeer wuxuu ka shaqeeyaa laamaha oo dhan.",
     branchTransferNotAllowed: "Looma oggola inaad kayd u wareejiso laan kale. Weydii maamule.",
     loginLinked: "Galitaankaas wuxuu u yaal shaqaale kale.", notAnEmployee: "Looma diyaarin shaqaale ahaan.", alreadyClockedIn: "Horay ayaad u gashay.", notClockedIn: "Ma aadan gelin.",
     payrollPaid: "Mushaharkan horay ayaa loo bixiyay.", moreThanPay: "Jaritaanku kama badnaan karo mushaharka.",
@@ -1642,7 +1642,7 @@ const so = {
     userDeleted: "Akoonka {name} waa la tirtiray.", userDisabled: "{name} mar dambe ma geli karo.", userEnabled: "{name} mar kale wuu geli karaa.",
     typeConfirm: "Ma tirtirtaa nooca ganacsiga {name}?",
     addBranch: "Ku dar laan", deleteBranch: "Tirtir laanta", code: "Koodh (ikhtiyaari)", limitReached: "Xadka laamaha waa la gaaray — marka hore kordhi.",
-    addBranchHelp: "Laantu waxay helaysaa goob kayd u gaar ah. Shaqaalaha ganacsiga ayaa markaas loo qoondayn karaa (Ganacsiga → Laamaha).",
+    addBranchHelp: "Laantu waxay helaysaa goob kayd u gaar ah. Milkiiluhu markaas wuxuu u qoondayn karaa shaqaale (Shaqaalaha → Laamaha).", editBranch: "Wax ka beddel laanta", branchSaved: "Laanta {name} waa la kaydiyay.", branchOpen: "Laantu way furan tahay",
     branchAdded: "Laanta {name} waa lagu daray.", branchDeleted: "Laanta {name} waa la tirtiray.", branchConfirm: "Ma tirtirtaa laanta {name} ee {business}?"
   },
   del: {
@@ -2002,7 +2002,7 @@ const so = {
   },
   reports: {
     title: "Warbixinnada", choose: "Warbixin",
-    types: { sales: "Iibka", profit: "Faa'iidada", inventory: "Qiimaha kaydka", lowStock: "Kaydka yar", receivables: "Deymaha macaamiisha", payables: "Deymaha alaab-qeybiyeyaasha", purchases: "Iibsiga", expenses: "Kharashyada", cashflow: "Socodka lacagta", bestSellers: "Alaabta ugu iibka badan" },
+    types: { sales: "Iibka", profit: "Faa'iidada", inventory: "Qiimaha kaydka", lowStock: "Kaydka yar", receivables: "Deymaha macaamiisha", payables: "Deymaha alaab-qeybiyeyaasha", purchases: "Iibsiga", expenses: "Kharashyada", cashflow: "Socodka lacagta", bestSellers: "Alaabta ugu iibka badan", branches: "Laamaha" },
     cols: { vat: "VAT", date: "Taariikh", count: "Dukumentiyo", discount: "Dhimisyo", total: "Wadarta", label: "Shay", amount: "Qaddar", name: "Magac", sku: "SKU", category: "Qayb", stock: "Kayd", costValue: "Qiimaha iibsiga", retailValue: "Qiimaha iibka", minStock: "Ugu yar", status: "Xaalad", phone: "Taleefan", nextDue: "Bixinta xigta", overdue: "Waqti dhaaf", balance: "Haraag", number: "Lambar", supplier: "Alaab-qeybiye", paid: "La bixiyay", moneyIn: "Soo gashay", moneyOut: "Baxday", net: "Saafi", qty: "Tirada la iibiyay", revenue: "Dakhli", profit: "Faa'iido" },
     lines: { grossSales: "Iibka guud", discounts: "Dhimisyada", netSales: "Iibka saafiga", cogs: "Kharashka alaabta la iibiyay", grossProfit: "Faa'iidada guud", expenses: "Kharashyada", otherIncome: "Dakhli kale", netProfit: "Faa'iidada saafiga" },
     summary: { vat: "VAT la ururiyay", salesTotal: "Wadarta iibka", documents: "Dukumentiyo", received: "Lacagta la helay", netSales: "Iibka saafiga", grossProfit: "Faa'iidada guud", netProfit: "Faa'iidada saafiga", margin: "Boqolleyda faa'iidada", products: "Alaab", costValue: "Qiimaha iibsiga", retailValue: "Qiimaha iibka", outOfStock: "Kayd dhammaaday", lowStock: "Kayd yar ama dhammaaday", customers: "Macaamiil", total: "Wadarta", overdue: "Waqti dhaaf", suppliers: "Alaab-qeybiyeyaal", paid: "La bixiyay", expenses: "Kharashyada", otherIncome: "Dakhli kale", opening: "Haraaga bilowga", moneyIn: "Lacag soo gashay", moneyOut: "Lacag baxday", closing: "Haraaga dhammaadka", revenue: "Dakhli" },

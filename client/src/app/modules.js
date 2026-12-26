@@ -30,7 +30,6 @@ export const MODULES = [
   { id: "reports",      icon: "file-chart",  color: "#0f9488", perm: "reports.view" },
   { id: "pdfReports",   icon: "printer",     color: "#2c3494", perm: ["reports.view", "customers.view", "suppliers.view", "products.view", "sales.view", "accounting.view"] },
   { id: "hr",           icon: "users",       color: "#0f766e", perm: ["hr.view", "hr.payroll"] },
-  { id: "branches",     icon: "store",       color: "#d97706", perm: ["settings.edit", "staff.manage"] },
   { id: "staff",        icon: "user-key",    color: "#475569", perm: "staff.manage" },
   { id: "business",     icon: "briefcase",   color: "#2c3494", perm: null },
   { id: "profile",      icon: "user",        color: "#f2712f", perm: null },
@@ -50,7 +49,7 @@ export const GROUPS = [
   { id: "money", icon: "wallet", color: "#dc2626", modules: ["accounting", "expenses", "cashbook", "reports", "pdfReports"],
     // the group's page shows its modules in these sections, as simple links
     sections: [{ id: "books", modules: ["accounting"] }, { id: "moneyFlow", modules: ["expenses", "cashbook"] }, { id: "insight", modules: ["reports", "pdfReports"] }] },
-  { id: "business", icon: "briefcase", color: "#2c3494", modules: ["business", "branches", "staff", "hr", "settings", "audit", "profile", "support"],
-    sections: [{ id: "company", modules: ["business", "branches", "settings"] }, { id: "people", modules: ["staff", "hr", "profile"] }, { id: "help", modules: ["audit", "support"] }] }
+  { id: "business", icon: "briefcase", color: "#2c3494", modules: ["business", "staff", "hr", "settings", "audit", "profile", "support"],
+    sections: [{ id: "company", modules: ["business", "settings"] }, { id: "people", modules: ["staff", "hr", "profile"] }, { id: "help", modules: ["audit", "support"] }] }
 ];
 export const groupOf = (moduleId) => GROUPS.find((g) => g.modules.includes(moduleId))?.id || null;

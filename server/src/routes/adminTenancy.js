@@ -471,6 +471,32 @@ export function tenancyRoutes(router) {
       res.status(201).json(r);
     } catch (err) { if (err.code === "ER_DUP_ENTRY") throw badRequest({ name: "branchNameTaken" }); throw err; }
   }));
+  /* PUT /businesses/:id/branches/:branchId { name, code?, address?, phone?, isActive? } — the main branch always stays open */
+  router.put("/businesses/:id/branches/:branchId", requireAdminPerm("businesses"), ah(async (req, res) => {
+    const bid = id(req.params.id) || 0, brId = id(req.params.branchId) || 0;
+    const d = { name: text(req.body?.name, 100), code: optText(req.body?.code, 20)?.toUpperCase().replace(/[^A-Z0-9_-]/g, "") || null,
+      address: optText(req.body?.address, 200), phone: optText(req.body?.phone, 30) };
+    const active = req.body?.isActive !== false;
+    if (!d.name) throw badRequest({ name: "required" });
+    try {
+      await withTenant(bid, async (p) => {
+        const [[b]] = await p.query("SELECT id, is_main, is_active FROM branches WHERE id = ? AND business_id = ?", [brId, bid]);
+        if (!b) { const e = new Error("notFound"); e.status = 404; e.body = { code: "notFound" }; throw e; }
+        if (b.is_main && !active) throw conflict("mainBranchActive");
+        // reopening a closed branch counts against the branch limit again
+        if (!b.is_active && active) await checkBranchLimit(p, bid);
+        await p.query("UPDATE branches SET name = ?, code = ?, address = ?, phone = ?, is_active = ? WHERE id = ? AND business_id = ?",
+          [d.name, d.code, d.address, d.phone, active ? 1 : 0, brId, bid]);
+      });
+    } catch (err) {
+      if (err.code === "ER_DUP_ENTRY") throw badRequest({ name: "branchNameTaken" });
+      if (err.message === "notFound") return res.status(404).json({ code: "notFound" });
+      throw err;
+    }
+    forgetBranches(bid);
+    await adminAudit(db, { adminId: req.admin.id, businessId: bid, action: "admin.branch_changed", entity: "branch", entityId: brId, meta: { ...d, active }, ip: req.ip });
+    res.json({ code: "saved" });
+  }));
   router.delete("/businesses/:id/branches/:branchId", requireAdminPerm("businesses"), ah(async (req, res) => {
     const bid = id(req.params.id) || 0, brId = id(req.params.branchId) || 0;
     await withTenant(bid, (p) => sp(p, "sp_branch_delete", [bid, brId]));

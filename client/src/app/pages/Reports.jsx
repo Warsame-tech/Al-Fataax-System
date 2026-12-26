@@ -4,9 +4,11 @@ import { useLanguage } from "../../i18n/LanguageContext.jsx";
 import { PageHeader, useApi, useMoney, Loading, EmptyState, DateRange, daysAgo, isoDate, downloadCsv, ActionMenu } from "../ui.jsx";
 import { qty, date } from "../format.js";
 import { savePdf } from "../pdf.js";
+import { useAuth } from "../../auth/AuthContext.jsx";
+import { BranchTable, BRANCH_COLS } from "../Branches.jsx";
 
 const TYPES = ["sales", "profit", "inventory", "lowStock", "receivables", "payables", "purchases", "expenses", "cashflow", "bestSellers"];
-const TYPE_ICON = { sales: "chart-line", profit: "wallet", inventory: "package", lowStock: "alert", receivables: "users", payables: "truck", purchases: "truck", expenses: "wallet", cashflow: "book-open", bestSellers: "chart-line" };
+const TYPE_ICON = { branches: "store", sales: "chart-line", profit: "wallet", inventory: "package", lowStock: "alert", receivables: "users", payables: "truck", purchases: "truck", expenses: "wallet", cashflow: "book-open", bestSellers: "chart-line" };
 const NO_DATES = new Set(["inventory", "lowStock", "receivables", "payables"]);
 const PERCENT = new Set(["margin"]);
 const COUNTS = new Set(["documents", "products", "customers", "suppliers", "outOfStock", "lowStock"]);
@@ -16,8 +18,14 @@ export default function Reports() {
   const m = useMoney();
   const [type, setType] = useState("sales");
   const [range, setRange] = useState({ from: daysAgo(29), to: isoDate(new Date()) });
-  const r = useApi(`/api/reports/${type}?${new URLSearchParams(range)}`);
-  const d = r.data;
+  // Branches: each branch side by side (only with 2+ branches, and not for staff tied to one branch)
+  const { branches } = useAuth();
+  const types = !branches?.fixed && (branches?.list || []).filter((b) => b.isActive !== false).length > 1 ? [...TYPES, "branches"] : TYPES;
+  const isBranches = type === "branches";
+  const r = useApi(isBranches ? null : `/api/reports/${type}?${new URLSearchParams(range)}`);
+  const br = useApi(isBranches ? `/api/branches/summary?${new URLSearchParams(range)}` : null);
+  const d = isBranches ? br.data : r.data;
+  const loading = isBranches ? br.loading : r.loading;
   const reportRef = useRef(null);
   const [savingPdf, setSavingPdf] = useState(false);
   const exportPdf = async () => {
@@ -37,9 +45,11 @@ export default function Reports() {
     if (kind === "status") return t(`ui.reports.stockStatus.${v}`);
     return v ?? "—";
   };
-  const exportCsv = () => d && downloadCsv(`${type}-${range.from}-${range.to}.csv`,
+  const exportCsv = () => d && (isBranches ? downloadCsv(`branches-${range.from}-${range.to}.csv`,
+    [t("ui.branches.branch"), ...BRANCH_COLS.map((k) => t(`ui.branches.cols.${k}`))],
+    [...d.branches.map((b) => [b.name, ...BRANCH_COLS.map((k) => b[k])]), [t("ui.branches.consolidated"), ...BRANCH_COLS.map((k) => d.total[k])]]) : downloadCsv(`${type}-${range.from}-${range.to}.csv`,
     d.columns.map(([c]) => t(`ui.reports.cols.${c}`)),
-    d.rows.map((row) => d.columns.map(([c, kind]) => (kind === "label" ? t(`ui.reports.lines.${row[c]}`) : row[c] ?? ""))));
+    d.rows.map((row) => d.columns.map(([c, kind]) => (kind === "label" ? t(`ui.reports.lines.${row[c]}`) : row[c] ?? "")))));
 
   return (
     <div className="page report-page">
@@ -51,7 +61,7 @@ export default function Reports() {
         ]} />
       } />
       <div className="report-types no-print">
-        {TYPES.map((x) => (
+        {types.map((x) => (
           <button key={x} type="button" aria-pressed={type === x} onClick={() => setType(x)}><Icon name={TYPE_ICON[x]} /><span>{t(`ui.reports.types.${x}`)}</span></button>
         ))}
       </div>
@@ -59,7 +69,7 @@ export default function Reports() {
 
       <section className="panel-card report" ref={reportRef}>
         <h2 className="report__title">{t(`ui.reports.types.${type}`)}{!NO_DATES.has(type) && <small> · {date(range.from, lang)} – {date(range.to, lang)}</small>}</h2>
-        {r.loading && !d ? <Loading /> : !d ? <EmptyState text={t("ui.errors.failed")} /> : (
+        {loading && !d ? <Loading /> : !d ? <EmptyState text={t("ui.errors.failed")} /> : isBranches ? <BranchTable data={d} /> : (
           <>
             <div className="report__summary">
               {Object.entries(d.summary).map(([k, v]) => (

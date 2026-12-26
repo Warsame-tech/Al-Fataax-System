@@ -5,6 +5,7 @@ import { useAuth } from "../../auth/AuthContext.jsx";
 import { apiRequest, fileUrl } from "../../services/api.js";
 import { PageHeader, Tabs, useApi, usePerm, useSubmit, Modal, Field, FormError, EmptyState, Loading, StatusBadge } from "../ui.jsx";
 import { fill, date } from "../format.js";
+import { BranchStaff } from "../Branches.jsx";
 
 /* Business categories (same list as sign-up); a business registered under an older type keeps it in the list */
 const TYPES = ["supermarket", "cosmetics", "fashion", "pharmacy", "electronics", "jewelry", "fabric", "restaurant", "cafe", "fast_food", "bakery", "juice_bar", "food_truck", "takeaway", "food_other"];
@@ -17,27 +18,32 @@ function Saved({ show }) {
 
 /* ===================== Staff & roles ===================== */
 /*
- * Owner only. Three tabs:
+ * Owner only. Tabs:
  *   Staff          — register staff and give each one a role.
  *   Roles          — create roles first (name, description, what they can do, grouped by module).
  *   Module access  — one grid of modules × roles to switch whole modules on or off per role.
+ *   Branches       — which branch each staff member works in (only when Faatix gave the business 2+ branches).
  * Staff, business info and settings stay with the owner and can't be given to a role.
  */
 export function Staff() {
   const { t } = useLanguage();
   const [tab, setTab] = useState("staff");
   const rolesApi = useApi("/api/roles");
+  const { branches } = useAuth();
+  const manyBranches = (branches?.list || []).filter((b) => b.isActive !== false).length > 1;
   return (
     <div className="page">
       <PageHeader icon="user-key" title={t("ui.staff.title")} />
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: "staff", label: t("ui.staff.tabStaff"), icon: "users" },
         { id: "roles", label: t("ui.staff.tabRoles"), icon: "user-key" },
-        { id: "access", label: t("ui.staff.tabAccess"), icon: "grid" }
-      ]} />
+        { id: "access", label: t("ui.staff.tabAccess"), icon: "grid" },
+        manyBranches && { id: "branches", label: t("ui.branches.list"), icon: "store" }
+      ].filter(Boolean)} />
       {tab === "staff" && <StaffList rolesApi={rolesApi} onManageRoles={() => setTab("roles")} />}
       {tab === "roles" && <RolesList rolesApi={rolesApi} />}
       {tab === "access" && <ModuleAccess rolesApi={rolesApi} />}
+      {tab === "branches" && manyBranches && <BranchStaff />}
     </div>
   );
 }
