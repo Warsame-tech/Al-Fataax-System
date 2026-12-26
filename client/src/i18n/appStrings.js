@@ -545,7 +545,7 @@ const en = {
       title: "Hosting & domains", sub: "Where each business signs in: its subdomain, the /b/ link and custom domains.",
       baseDomain: "Base domain", noBase: "BASE_DOMAIN is not set on the server: businesses sign in with the link /b/<subdomain> on this address.",
       dnsHelp: "DNS for {domain}: an A / CNAME record for {domain} and a wildcard *.{domain} pointing to the server (on Railway: add both as custom domains). Every business then opens at <subdomain>.{domain}.",
-      subdomain: "Subdomain", link: "Link", customDomains: "Custom domains", addDomain: "Add a custom domain", domainPh: "shop.example.com", add: "Add",
+      business: "Business", subdomain: "Subdomain", link: "Link", customDomains: "Custom domains", addDomain: "Add a custom domain", domainPh: "shop.example.com", add: "Add",
       verify: "Check DNS", verified: "Verified", pending: "Waiting for DNS", txtHelp: "At the domain's DNS: a TXT record {name} = {value}, and a CNAME to the server. Then press Check DNS.",
       primary: "Primary", makePrimary: "Make primary", changeSlug: "Change subdomain", remove: "Remove", removeConfirm: "Remove {domain}?", search: "Search businesses"
     },
@@ -1602,7 +1602,7 @@ const so = {
       title: "Martigelinta & domain-yada", sub: "Halka ganacsi kasta ka soo galo: subdomain-kiisa, linkiga /b/ iyo domain-yada gaarka ah.",
       baseDomain: "Domain-ka aasaasiga ah", noBase: "BASE_DOMAIN laguma dejin server-ka: ganacsiyadu waxay ka soo galaan linkiga /b/<subdomain> ee cinwaankan.",
       dnsHelp: "DNS-ka {domain}: diiwaan A / CNAME ah oo {domain} ah iyo wildcard *.{domain} oo u jeeda server-ka (Railway: labadaba ku dar custom domain ahaan). Kadib ganacsi kastaa wuxuu ka furmayaa <subdomain>.{domain}.",
-      subdomain: "Subdomain", link: "Link", customDomains: "Domain-yada gaarka ah", addDomain: "Ku dar domain gaar ah", domainPh: "shop.example.com", add: "Ku dar",
+      business: "Ganacsi", subdomain: "Subdomain", link: "Link", customDomains: "Domain-yada gaarka ah", addDomain: "Ku dar domain gaar ah", domainPh: "shop.example.com", add: "Ku dar",
       verify: "Hubi DNS", verified: "La xaqiijiyay", pending: "Sugaya DNS", txtHelp: "DNS-ka domain-ka: diiwaan TXT ah {name} = {value}, iyo CNAME u jeeda server-ka. Kadib riix Hubi DNS.",
       primary: "Kan koowaad", makePrimary: "Ka dhig kan koowaad", changeSlug: "Beddel subdomain-ka", remove: "Ka saar", removeConfirm: "Ka saar {domain}?", search: "Raadi ganacsiyada"
     },

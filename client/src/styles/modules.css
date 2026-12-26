@@ -1964,6 +1964,11 @@ tr.is-danger td { background: #fff5f5; }
 .domain-list__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; word-break: break-word; }
 .domain-list__main small { font-size: .8rem; }
 .domain-list__act { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+/* Hosting & domains as one table */
+.host-table td { vertical-align: top; }
+.host-table__link { word-break: break-all; min-width: 220px; }
+.domain-list--table { min-width: 240px; }
+.domain-list--table li { padding: 6px 10px; }
 .chip-mini { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--blue-50); color: var(--blue); font-size: .72rem; font-weight: 700; vertical-align: middle; }
 
 .db-hero { display: grid; gap: 12px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); margin-bottom: 4px; }

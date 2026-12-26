@@ -314,42 +314,46 @@ export function Hosting({ can }) {
       </section>
       <div className="toolbar"><SearchBox value={q} onChange={setQ} placeholder={t("ui.tenancy.hosting.search")} /></div>
       {rows.length === 0 ? <EmptyState text={t("ui.common.noResults")} /> : (
-        <div className="host-list">
-          {rows.map((b) => (
-            <section key={b.id} className="panel-card host-card">
-              <header className="host-card__head">
-                <Link to={`/admin/businesses/${b.id}`}><strong>{b.name}</strong></Link>
-                <StatusBadge status={b.status} />
-              </header>
-              <dl className="sub-card__facts">
-                <div><dt>{t("ui.tenancy.hosting.subdomain")}</dt><dd>{b.url ? <a href={b.url} target="_blank" rel="noreferrer">{b.url.replace("https://", "")}</a> : <code>{b.slug}</code>}</dd></div>
-                <div><dt>{t("ui.tenancy.hosting.link")}</dt><dd><a href={absLink(b.link)} target="_blank" rel="noreferrer">{absLink(b.link)}</a> <Copy text={absLink(b.link)} /></dd></div>
-              </dl>
-              {b.domains.length > 0 && (
-                <ul className="domain-list">
-                  {b.domains.map((x) => (
-                    <li key={x.id}>
-                      <span className={`domain-dot is-${x.status}`} />
-                      <span className="domain-list__main"><b>{x.domain}</b>{x.primary && <small className="chip-mini">{t("ui.tenancy.hosting.primary")}</small>}
-                        <small>{t(`ui.tenancy.hosting.${x.status === "verified" ? "verified" : "pending"}`)}{x.checkedAt ? ` · ${date(x.checkedAt, lang, true)}` : ""}</small>
-                        {x.status !== "verified" && <small className="muted">{fill(t("ui.tenancy.hosting.txtHelp"), { name: `_faatix-verify.${x.domain}`, value: x.token })}</small>}
-                        {info?.id === x.id && <small className={info.ok ? "slug-ok" : "slug-bad"}>{info.text}</small>}</span>
-                      {can("hosting") && <span className="domain-list__act">
-                        {x.status !== "verified" && <button type="button" className="btn btn--outline btn--sm" onClick={() => verify(x)}>{t("ui.tenancy.hosting.verify")}</button>}
-                        {x.status === "verified" && !x.primary && <button type="button" className="link-btn" onClick={() => primary(x)}>{t("ui.tenancy.hosting.makePrimary")}</button>}
-                        <button type="button" className="link-btn" onClick={() => remove(x)}>{t("ui.tenancy.hosting.remove")}</button>
-                      </span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {can("hosting") && <div className="form-actions">
-                <button type="button" className="btn btn--outline btn--sm" onClick={() => setModal({ kind: "domain", business: b })}><Icon name="plus" /><span>{t("ui.tenancy.hosting.addDomain")}</span></button>
-                <button type="button" className="btn btn--outline btn--sm" onClick={() => setModal({ kind: "slug", business: b })}><Icon name="link" /><span>{t("ui.tenancy.hosting.changeSlug")}</span></button>
-              </div>}
-            </section>
-          ))}
-        </div>
+        <div className="table-wrap"><table className="table host-table">
+          <thead><tr>
+            <th>{t("ui.tenancy.hosting.business")}</th><th>{t("ui.common.status")}</th><th>{t("ui.tenancy.hosting.subdomain")}</th>
+            <th>{t("ui.tenancy.hosting.link")}</th><th>{t("ui.tenancy.hosting.customDomains")}</th>{can("hosting") && <th className="num">{t("ui.common.actions")}</th>}
+          </tr></thead>
+          <tbody>
+            {rows.map((b) => (
+              <tr key={b.id}>
+                <td><Link to={`/admin/businesses/${b.id}`}><strong>{b.name}</strong></Link></td>
+                <td><StatusBadge status={b.status} /></td>
+                <td>{b.url ? <a href={b.url} target="_blank" rel="noreferrer">{b.url.replace("https://", "")}</a> : <code>{b.slug}</code>}</td>
+                <td className="host-table__link"><a href={absLink(b.link)} target="_blank" rel="noreferrer">{absLink(b.link)}</a> <Copy text={absLink(b.link)} /></td>
+                <td>
+                  {b.domains.length === 0 ? <span className="muted">—</span> : (
+                    <ul className="domain-list domain-list--table">
+                      {b.domains.map((x) => (
+                        <li key={x.id}>
+                          <span className={`domain-dot is-${x.status}`} />
+                          <span className="domain-list__main"><b>{x.domain}</b>{x.primary && <small className="chip-mini">{t("ui.tenancy.hosting.primary")}</small>}
+                            <small>{t(`ui.tenancy.hosting.${x.status === "verified" ? "verified" : "pending"}`)}{x.checkedAt ? ` · ${date(x.checkedAt, lang, true)}` : ""}</small>
+                            {x.status !== "verified" && <small className="muted">{fill(t("ui.tenancy.hosting.txtHelp"), { name: `_faatix-verify.${x.domain}`, value: x.token })}</small>}
+                            {info?.id === x.id && <small className={info.ok ? "slug-ok" : "slug-bad"}>{info.text}</small>}</span>
+                          {can("hosting") && <span className="domain-list__act">
+                            {x.status !== "verified" && <button type="button" className="btn btn--outline btn--sm" onClick={() => verify(x)}>{t("ui.tenancy.hosting.verify")}</button>}
+                            {x.status === "verified" && !x.primary && <button type="button" className="link-btn" onClick={() => primary(x)}>{t("ui.tenancy.hosting.makePrimary")}</button>}
+                            <button type="button" className="link-btn" onClick={() => remove(x)}>{t("ui.tenancy.hosting.remove")}</button>
+                          </span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </td>
+                {can("hosting") && <td className="num"><span className="row-actions">
+                  <button type="button" className="icon-btn" title={t("ui.tenancy.hosting.addDomain")} aria-label={t("ui.tenancy.hosting.addDomain")} onClick={() => setModal({ kind: "domain", business: b })}><Icon name="plus" /></button>
+                  <button type="button" className="icon-btn" title={t("ui.tenancy.hosting.changeSlug")} aria-label={t("ui.tenancy.hosting.changeSlug")} onClick={() => setModal({ kind: "slug", business: b })}><Icon name="link" /></button>
+                </span></td>}
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
       )}
       {modal && <HostingModal modal={modal} baseDomain={baseDomain} onClose={() => setModal(null)} onDone={() => { setModal(null); d.reload(); }} />}
     </div>
