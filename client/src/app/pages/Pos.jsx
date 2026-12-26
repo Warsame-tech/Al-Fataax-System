@@ -443,7 +443,7 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const sub = useSubmit();
   const [discount, setDiscount] = useState("");
   const [discMode, setDiscMode] = useState("percent"); // "percent" | "amount"
-  const [payments, setPayments] = useState([]);    // [{ key, paymentMethodId, kind, label, amount }]
+  const [payments, setPayments] = useState([]);    // [{ key, paymentMethodId, kind, label, amount, auto }] auto = filled in by Faatix, not typed
   // paid more than the total: give change back (default) or, only when chosen, keep the extra (booked as tips, not sales)
   // extraMode: "change" (default) | "keep" (keep the extra) | "price" (change an item's price so all the money is the sale)
   const [extraMode, setExtraMode] = useState("change");
@@ -548,10 +548,28 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
   const addPayment = (mm) => setPayments((list) => {
     const due = r2(total - list.reduce((s, p) => s + (Number(p.amount) || 0), 0));
     const existing = list.find((p) => p.key === mm.key);
-    if (existing) return list.map((p) => (p.key === mm.key ? { ...p, amount: String(r2((Number(p.amount) || 0) + Math.max(due, 0))) } : p));
-    return [...list, { ...mm, amount: String(Math.max(due, 0)) }];
+    if (existing) return list.map((p) => (p.key === mm.key ? { ...p, amount: String(r2((Number(p.amount) || 0) + Math.max(due, 0))), auto: true } : p));
+    return [...list, { ...mm, amount: String(Math.max(due, 0)), auto: true }];
   });
-  const setAmount = (key, v) => setPayments((list) => list.map((p) => (p.key === key ? { ...p, amount: v } : p)));
+  const setAmount = (key, v) => setPayments((list) => list.map((p) => (p.key === key ? { ...p, amount: v, auto: false } : p)));
+  // Discount and VAT are separate from the money received: changing them never creates "extra" money or a price change.
+  // An amount Faatix filled in follows the new total (the last filled-in row takes the difference); an amount the cashier
+  // typed stays. "Change the price" is undone (the item gets its own price back) and the options start again.
+  const adjustKey = `${discount}|${discMode}|${addVat}|${fee}`;
+  const lastAdjust = useRef(adjustKey);
+  useEffect(() => {
+    if (lastAdjust.current === adjustKey) return;
+    lastAdjust.current = adjustKey;
+    const target = rl ? totalFor(origSub) : total;   // the bill with the item's own price
+    if (raised) { onSetPrice(raised.key, raised.prev); setRaised(null); }
+    if (extraMode !== "change") setExtraMode("change");
+    setPayments((list) => {
+      const i = list.map((p) => p.auto).lastIndexOf(true);
+      if (i < 0) return list;
+      const others = r2(list.reduce((sum, p, j) => (j === i ? sum : sum + (Number(p.amount) || 0)), 0));
+      return list.map((p, j) => (j === i ? { ...p, amount: String(Math.max(0, r2(target - others))) } : p));
+    });
+  }, [adjustKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const remove = (key) => setPayments((list) => list.filter((p) => p.key !== key));
 
   const confirm = async () => {
