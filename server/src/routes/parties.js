@@ -177,18 +177,20 @@ function partyRouter(kind) {
    * from their receipts. GET /walk-ins?q=  ·  GET /walk-ins/receipts?key=
    * Staff tied to one branch see only that branch's sales.
    */
-  const WALKIN_KEY = "COALESCE(NULLIF(TRIM(s.walkin_phone), ''), CONCAT('n:', LOWER(TRIM(s.walkin_name))))";
+  // one person = one phone, however it was typed: only its digits, the last 9 (0617204265, 252617204265, +252 61 720 4265
+  // → 617204265); no phone → the name
+  const WALKIN_KEY = "COALESCE(NULLIF(RIGHT(REGEXP_REPLACE(COALESCE(s.walkin_phone, ''), '[^0-9]', ''), 9), ''), CONCAT('n:', LOWER(TRIM(s.walkin_name))))";
   if (isCustomer) router.get("/walk-ins", requirePerm("customers.view"), ah(async (req, res) => {
     const q = text(req.query.q, 80);
     const [rows] = await pool.query(
-      `SELECT w.k, MAX(w.walkin_phone) phone, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(TRIM(w.walkin_name), '') ORDER BY w.sold_at DESC SEPARATOR '\n'), '\n', 1) name,
+      `SELECT w.k, SUBSTRING_INDEX(GROUP_CONCAT(w.walkin_phone ORDER BY w.sold_at DESC SEPARATOR '\n'), '\n', 1) phone, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(TRIM(w.walkin_name), '') ORDER BY w.sold_at DESC SEPARATOR '\n'), '\n', 1) name,
               COUNT(*) visits, SUM(w.total) spent, MAX(w.sold_at) last_visit
-         FROM (SELECT ${WALKIN_KEY} k, s.walkin_name, NULLIF(TRIM(s.walkin_phone), '') walkin_phone, s.total, s.sold_at FROM sales s
+         FROM (SELECT ${WALKIN_KEY} k, s.walkin_name, NULLIF(TRIM(s.walkin_phone), '') walkin_phone, s.total, s.sold_at,
+                      ${q ? "(s.walkin_name LIKE ? OR s.walkin_phone LIKE ?)" : "1"} hit FROM sales s
                 WHERE s.business_id = ?${branchSql(req)("s")} AND s.customer_id IS NULL AND s.status <> 'cancelled'
-                  AND (NULLIF(TRIM(s.walkin_phone), '') IS NOT NULL OR NULLIF(TRIM(s.walkin_name), '') IS NOT NULL)
-                  ${q ? "AND (s.walkin_name LIKE ? OR s.walkin_phone LIKE ?)" : ""}) w
-        GROUP BY w.k ORDER BY last_visit DESC LIMIT 500`,
-      q ? [req.business.id, `%${q}%`, `%${q}%`] : [req.business.id]);
+                  AND (NULLIF(TRIM(s.walkin_phone), '') IS NOT NULL OR NULLIF(TRIM(s.walkin_name), '') IS NOT NULL)) w
+        GROUP BY w.k HAVING MAX(w.hit) = 1 ORDER BY last_visit DESC LIMIT 500`,   // a search finds the person; all their visits count
+      q ? [`%${q}%`, `%${q}%`, req.business.id] : [req.business.id]);
     res.json({ walkIns: rows.map((r) => ({ key: r.k, name: r.name || "", phone: r.phone || "", visits: num(r.visits), spent: num(r.spent), lastVisit: r.last_visit })) });
   }));
   if (isCustomer) router.get("/walk-ins/receipts", requirePerm("customers.view"), ah(async (req, res) => {

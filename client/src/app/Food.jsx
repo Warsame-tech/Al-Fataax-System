@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../services/api.js";
@@ -75,7 +75,7 @@ export function FoodPos() {
   const [q, setQ] = useState("");
   const [picking, setPicking] = useState(null);   // menu item being customised
   const [paying, setPaying] = useState(false);
-  const [done, setDone] = useState(null);
+  const navigate = useNavigate();   // after payment the receipt opens straight away (Back returns to the POS)
   const [modal, setModal] = useState(null);       // cancel | move
   const sub = useSubmit();
   const o = orderId ? order.data?.order : null;
@@ -289,24 +289,7 @@ export function FoodPos() {
       {paying && o && (
         <PaymentModal cart={o.items} subtotal={o.subtotal} fee={o.deliveryFee} previewItems={o.items.filter((i) => i.status !== "cancelled").map((i) => ({ productId: i.productId, qty: i.qty, lineTotal: i.total }))} feeLabel={t("ui.food.deliveryFee")} customer={orderCustomer} addVat={false} setAddVat={() => {}}
           submit={(body) => apiRequest(`/api/food/orders/${o.id}/pay`, { method: "POST", body: { ...body, customerId: body.customerId || o.customerId || undefined } })}
-          onClose={() => setPaying(false)} onDone={(r) => { setPaying(false); setDone(r); reloadAll(); }} />
-      )}
-      {done && (
-        <Modal title={t("ui.pos.done")} onClose={() => setDone(null)}>
-          <div className="sale-done">
-            <span className="sale-done__icon"><Icon name="check" /></span>
-            <p>{t("ui.pos.receiptNo")}: <strong>{done.receiptNo}</strong></p>
-            <p className="sale-done__total">{m(done.total)}</p>
-            {done.change > 0 && <p>{t("ui.pos.change")}: <strong>{m(done.change)}</strong></p>}
-            {done.extra > 0 && <p>{t("ui.pos.extraKept")}: <strong>{m(done.extra)}</strong></p>}
-            {done.paid < done.total && <p className="muted">{fill(t("ui.food.onCredit"), { amount: m(r4(done.total - done.paid)) })}</p>}
-            <div className="form-actions">
-              <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>
-              <button type="button" className="btn btn--outline" onClick={() => setDone(null)}>{t("ui.food.backToOrder")}</button>
-              <button type="button" className="btn btn--primary" onClick={() => { setDone(null); newOrder(); }}><Icon name="plus" /><span>{t("ui.food.newOrder")}</span></button>
-            </div>
-          </div>
-        </Modal>
+          onClose={() => setPaying(false)} onDone={(r) => navigate(`/app/sales/${r.id}`, { state: { from: "pos" } })} />
       )}
       {modal === "cancel" && o && <ReasonModal title={t("ui.food.cancelOrder")} help={t("ui.food.cancelHelp")} confirmLabel={t("ui.food.cancelOrder")}
         onConfirm={(reason) => apiRequest(`/api/food/orders/${o.id}/cancel`, { method: "POST", body: { reason } }).then(() => { newOrder(); openOrders.reload(); tables.reload?.(); })} onClose={() => setModal(null)} />}

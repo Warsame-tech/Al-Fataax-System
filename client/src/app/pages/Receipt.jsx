@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import Icon from "../../components/Icon.jsx";
 import { useLanguage } from "../../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../../services/api.js";
@@ -8,6 +8,7 @@ import { qty, date, fill } from "../format.js";
 import { savePdf } from "../pdf.js";
 import { PriceDetailLine } from "../Jewelry.jsx";
 import { MenuDetailLine } from "../Food.jsx";
+import { WalkInForm } from "./Pos.jsx";
 
 const PAPER_KEY = "faatix.receiptPaper";
 
@@ -25,6 +26,8 @@ export default function Receipt() {
   const [cancelling, setCancelling] = useState(false);
   const [returning, setReturning] = useState(false);
   const [savingPdf, setSavingPdf] = useState(false);
+  const [walkIn, setWalkIn] = useState(false);   // adding / changing the walk-in customer
+  const fromPos = useLocation().state?.from === "pos";   // opened right after a sale: Back goes to the POS for the next sale
   const sheetRef = useRef(null);
   const [paper, setPaper] = useState(() => { try { return localStorage.getItem(PAPER_KEY) === "58" ? "58" : "80"; } catch { return "80"; } });
   const choosePaper = (v) => { setPaper(v); try { localStorage.setItem(PAPER_KEY, v); } catch { /* optional */ } };
@@ -61,7 +64,7 @@ export default function Receipt() {
   return (
     <div className="invoice-page receipt-page">
       <div className="invoice-toolbar no-print">
-        <Link className="auth__back" to="/app/m/pos?tab=history"><Icon name="arrow-left" /><span>{t("ui.common.back")}</span></Link>
+        <Link className="auth__back" to={fromPos ? "/app/m/pos" : "/app/m/pos?tab=history"}><Icon name="arrow-left" /><span>{t("ui.common.back")}</span></Link>
         <div className="form-actions">
           <div className="seg" role="group" aria-label={t("ui.receipt.paper")}>
             {["58", "80"].map((w) => <button key={w} type="button" aria-pressed={paper === w} onClick={() => choosePaper(w)}>{w} mm</button>)}
@@ -69,6 +72,7 @@ export default function Receipt() {
           <button type="button" className="btn btn--primary" onClick={() => window.print()}><Icon name="printer" /><span>{t("invoice.printOnly")}</span></button>
           <ActionMenu label={t("ui.common.more")} items={[
             { label: t(savingPdf ? "invoice.savingPdf" : "invoice.savePdf"), icon: "download", onClick: exportPdf, disabled: savingPdf },
+            !s.customer && s.status !== "cancelled" && can("sales.create") && { label: t(s.walkIn ? "ui.history.walkInEdit" : "ui.history.walkInAdd"), icon: "user", onClick: () => setWalkIn(true) },
             can("sales.cancel") && s.status === "completed" && items.some((i) => i.rolls?.length && i.baseQty > 0) && { label: t("ui.fabric.returnPart"), icon: "scissors", onClick: () => setReturning(true) },
             can("sales.cancel") && s.status === "completed" && { divider: true },
             can("sales.cancel") && s.status === "completed" && { label: t("ui.pos.cancelSale"), icon: "x", danger: true, onClick: () => setCancelling(true) }
@@ -148,6 +152,7 @@ export default function Receipt() {
       </article>
 
       {returning && <ReturnLength sale={s} items={items.filter((i) => i.rolls?.length && i.baseQty > 0)} onClose={() => setReturning(false)} onDone={() => { setReturning(false); r.reload(); }} />}
+      {walkIn && <WalkInForm sale={{ id, number: s.number, walkIn: s.walkIn }} onClose={() => setWalkIn(false)} onSaved={() => { setWalkIn(false); r.reload(); }} />}
       {cancelling && <ReasonModal title={t("ui.pos.cancelSale")} help={t("ui.pos.cancelHelp")} confirmLabel={t("ui.pos.cancelSale")}
         onConfirm={(reason) => apiRequest(`/api/sales/${s.id}/cancel`, { method: "POST", body: { reason } }).then(() => r.reload())}
         onClose={() => setCancelling(false)} />}

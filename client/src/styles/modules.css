@@ -2528,3 +2528,9 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .acc-reports .acc-stats b, .acc-reports .acc-position b, .acc-reports .acc-aging-row b,
 .report-page .report__summary strong, .rpt-preview .rpt-stats b { font-weight: 700; }
 .acc-reports code.action-code { font-weight: 500; }
+
+/* Sales history: add / change a walk-in customer on a saved receipt */
+.walkin-add { display: inline-flex; align-items: center; gap: 4px; font-size: .85rem; }
+.walkin-add .icon { width: 14px; height: 14px; }
+.walkin-edit { width: 28px; height: 28px; margin-left: 6px; vertical-align: middle; }
+.walkin-edit .icon { width: 14px; height: 14px; }

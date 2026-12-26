@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Icon from "../../components/Icon.jsx";
 import { useLanguage } from "../../i18n/LanguageContext.jsx";
 import { apiRequest, fileUrl } from "../../services/api.js";
@@ -92,12 +92,9 @@ function Register() {
   const [scanned, setScanned] = useState(null);     // shown briefly after a scan
   const [camera, setCamera] = useState(false);
   const [paying, setPaying] = useState(false);
-  // walk-in customer (no customer account): after Confirm order and before Sale completed, their phone / name are asked
-  // (optional); saved on the sale and the receipt, listed under Customers → Walk-in customers
-  const [walkIn, setWalkIn] = useState({ name: "", phone: "" });
-  const [askWalkIn, setAskWalkIn] = useState(false);
-  const walkInSub = useSubmit();
-  const [done, setDone] = useState(null);
+  // after a sale the receipt opens straight away (its Back returns here for the next sale). A walk-in customer's phone /
+  // name can be added later from Sales history (or the receipt), whenever the cashier wants.
+  const navigate = useNavigate();
   const codeRef = useRef(null);
   const scanTimer = useRef(null);
 
@@ -208,11 +205,6 @@ function Register() {
   const belowMin = cart.some((l) => isBelowMin(l.product, priceOf(l, tier), perOf(l)));
 
   const cartVat = vatOf(addVat, subtotal);
-  const reset = () => {
-    setAddVat(false); setWalkIn({ name: "", phone: "" }); setAskWalkIn(false);
-    setCart([]); setActive(null); setCustomerId(""); setDone(null); setPaying(false); setScanned(null); setNotice(null); setCode("");
-    products.reload(); codeRef.current?.focus();
-  };
 
   const list = products.data?.products || [];
   return (
@@ -396,32 +388,9 @@ function Register() {
           priceLines={cart.map((l) => ({ key: keyOf(l), name: l.product.name, qty: l.qty, price: priceOf(l, tier), own: hasOwnPrice(l) ? l.price : undefined, canChange: canChangePrice(can, l.product) }))}
           onSetPrice={setPrice}
           previewItems={cart.map((l) => ({ productId: l.product.id, qty: r4(l.qty * perOf(l)), lineTotal: r4(l.qty * priceOf(l, tier)) }))}
-          onClose={() => setPaying(false)} onDone={(result) => { setPaying(false); setDone(result); if (!customer) setAskWalkIn(true); draft.finish(); }} />
+          onClose={() => setPaying(false)} onDone={(result) => { draft.finish(); navigate(`/app/sales/${result.id}`, { state: { from: "pos" } }); }} />
       )}
 
-      {done && !askWalkIn && (
-        <Modal title={t("ui.pos.done")} onClose={reset}>
-          <div className="sale-done">
-            <span className="sale-done__icon"><Icon name="check" /></span>
-            <p>{t("ui.pos.receiptNo")}: <strong>{done.receiptNo}</strong></p>
-            <p className="sale-done__total">{m(done.total)}</p>
-            {done.change > 0 && <p>{t("ui.pos.change")}: <strong>{m(done.change)}</strong></p>}
-            {done.extra > 0 && <p>{t("ui.pos.extraKept")}: <strong>{m(done.extra)}</strong></p>}
-            <div className="form-actions">
-              <Link className="btn btn--outline" to={`/app/sales/${done.id}`}><Icon name="printer" /><span>{t("ui.pos.receipt")}</span></Link>
-              <button type="button" className="btn btn--primary" onClick={reset}><Icon name="plus" /><span>{t("ui.pos.newSale")}</span></button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {done && askWalkIn && (
-        <WalkInStep value={walkIn} onChange={setWalkIn} busy={walkInSub.busy} error={walkInSub.formError}
-          onClose={() => setAskWalkIn(false)} onSkip={() => setAskWalkIn(false)}
-          onSave={async () => {
-            const ok = await walkInSub.run(() => apiRequest(`/api/sales/${done.id}/walk-in`, { method: "PUT", body: { name: walkIn.name.trim(), phone: walkIn.phone.trim() } }));
-            if (ok) setAskWalkIn(false);
-          }} />
-      )}
     </div>
   );
 }
@@ -714,29 +683,35 @@ export function PaymentModal({ cart, subtotal, fee = 0, feeLabel = "", customer,
 }
 
 /*
- * Between Confirm order and Sale completed (no customer account on the sale): the walk-in customer's phone and name, both
- * optional. Saved on the sale and the receipt, and listed under Customers → Walk-in customers. Skip goes on without them.
+ * The walk-in customer of a saved sale (no customer account): phone and name, both optional, added or changed at any time
+ * from Sales history or the receipt. Shown on the receipt and listed under Customers → Walk-in customers.
  */
-function WalkInStep({ value, onChange, busy, error, onSkip, onSave, onClose }) {
+export function WalkInForm({ sale, onClose, onSaved }) {
   const { t } = useLanguage();
-  const filled = value.name.trim() || value.phone.trim();
+  const [value, setValue] = useState({ name: sale.walkIn?.name || "", phone: sale.walkIn?.phone || "" });
+  const sub = useSubmit();
+  const save = async (e) => {
+    e.preventDefault();
+    const r = await sub.run(() => apiRequest(`/api/sales/${sale.id}/walk-in`, { method: "PUT", body: { name: value.name.trim(), phone: value.phone.trim() } }));
+    if (r) onSaved(r.walkIn);
+  };
   return (
-    <Modal title={t("ui.history.walkInStep")} onClose={onClose}>
-      <form className="walkin-step" onSubmit={(e) => { e.preventDefault(); if (filled) onSave(); else onSkip(); }}>
+    <Modal title={`${t("ui.history.walkInEdit")} · ${sale.number}`} onClose={onClose}>
+      <form className="walkin-step" onSubmit={save}>
         <div className="form-grid form-grid--2">
           <Field label={`${t("ui.history.walkInPhone")} ${t("ui.common.optional")}`}>
             <input className="input" type="tel" inputMode="tel" autoFocus value={value.phone} maxLength={30} placeholder="+252 …"
-              onChange={(e) => onChange((w) => ({ ...w, phone: e.target.value }))} />
+              onChange={(e) => setValue((w) => ({ ...w, phone: e.target.value }))} />
           </Field>
           <Field label={`${t("ui.history.walkInName")} ${t("ui.common.optional")}`}>
             <input className="input" value={value.name} maxLength={120} placeholder={t("ui.history.walkInName")}
-              onChange={(e) => onChange((w) => ({ ...w, name: e.target.value }))} />
+              onChange={(e) => setValue((w) => ({ ...w, name: e.target.value }))} />
           </Field>
         </div>
-        <FormError error={error} />
+        <FormError error={sub.formError} />
         <div className="form-actions">
-          <button type="button" className="btn btn--outline" onClick={onSkip} disabled={busy}>{t("ui.history.walkInSkip")}</button>
-          <button type="submit" className="btn btn--primary" disabled={busy || !filled}><Icon name="check" /><span>{t("ui.history.walkInSave")}</span></button>
+          <button type="button" className="btn btn--outline" onClick={onClose} disabled={sub.busy}>{t("ui.common.cancel")}</button>
+          <button type="submit" className="btn btn--primary" disabled={sub.busy}><Icon name="check" /><span>{t("ui.common.save")}</span></button>
         </div>
       </form>
     </Modal>
@@ -778,6 +753,9 @@ function History() {
   const [q, setQ] = useState("");
   const list = useApi(`/api/sales?${new URLSearchParams({ ...range, q })}`);
   const rows = list.data?.sales || [];
+  const can = usePerm();
+  const [walkInFor, setWalkInFor] = useState(null);   // the sale whose walk-in customer is being added / changed
+  const canWalkIn = (s) => !s.customer && s.status !== "cancelled" && can("sales.create");
   return (
     <>
       <div className="toolbar"><DateRange value={range} onChange={setRange} /><SearchBox value={q} onChange={setQ} placeholder={t("ui.pos.historySearchPh")} /></div>
@@ -790,7 +768,12 @@ function History() {
                 <tr key={s.id}>
                   <td><Link to={`/app/sales/${s.id}`}>{s.number}</Link></td>
                   <td>{date(s.at, lang, true)}</td>
-                  <td>{s.customer || (s.walkIn ? <>{[s.walkIn.name, s.walkIn.phone].filter(Boolean).join(" · ")} <span className="track-tag">{t("ui.history.walkInTag")}</span></> : "—")}</td>
+                  <td>
+                    {s.customer || (s.walkIn ? <>{[s.walkIn.name, s.walkIn.phone].filter(Boolean).join(" · ")} <span className="track-tag">{t("ui.history.walkInTag")}</span></> : !canWalkIn(s) && "—")}
+                    {canWalkIn(s) && (s.walkIn
+                      ? <button type="button" className="icon-btn icon-btn--sm walkin-edit" title={t("ui.history.walkInEdit")} aria-label={t("ui.history.walkInEdit")} onClick={() => setWalkInFor(s)}><Icon name="pencil" /></button>
+                      : <button type="button" className="link-btn walkin-add" onClick={() => setWalkInFor(s)}><Icon name="plus" /> {t("ui.history.walkInAdd")}</button>)}
+                  </td>
                   <td>{s.cashier}</td>
                   <td>{t(`ui.methods.${s.method}`)}</td>
                   <td className="num"><Money value={s.total} /></td>
@@ -801,6 +784,7 @@ function History() {
           </table>
         </div>
       )}
+      {walkInFor && <WalkInForm sale={walkInFor} onClose={() => setWalkInFor(null)} onSaved={() => { setWalkInFor(null); list.reload(); }} />}
     </>
   );
 }

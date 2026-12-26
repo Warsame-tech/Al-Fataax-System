@@ -432,8 +432,8 @@ router.get("/:id", requirePerm("sales.view"), ah(async (req, res) => {
 }));
 
 /*
- * PUT /api/sales/:id/walk-in { name, phone } — the walk-in customer of a finished sale (POS: Sale completed → Receipt asks
- * for it before the receipt opens). Only for a sale without a customer account, by the cashier who made it (or a manager
+ * PUT /api/sales/:id/walk-in { name, phone } — the walk-in customer of a finished sale, added or changed at any time (Sales
+ * history or the receipt → More). Only for a sale without a customer account, by the cashier who made it (or a manager
  * who can cancel sales); listed under Customers → Walk-in customers.
  */
 router.put("/:id/walk-in", requirePerm("sales.create"), ah(async (req, res) => {
