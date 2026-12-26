@@ -257,9 +257,11 @@ to Cloudflare (free) and use its certbot plugin.
 * **A copy away from the server** (a broken server loses its own backups) — Google Drive, automatic:
   ```bash
   sudo apt install -y rclone
-  sudo rclone config     # n → name gdrive → storage "drive" → scope 2 (drive.file: rclone sees only the files it made)
-                         # → "Use auto config?" n → on a PC with a browser run the shown `rclone authorize ...`, paste the token
-  echo 'OFFSITE="gdrive:Faatix-backups"' | sudo tee /root/.faatix-backup.conf && sudo chmod 600 /root/.faatix-backup.conf
+  sudo rclone config     # n → name gdrive → storage "drive" → scope 1 (drive) → root_folder_id = the ID at the end of the
+                         # folder's link (rclone then works only inside that folder) → "Use auto config?" n → on a PC with a
+                         # browser run `rclone authorize "drive"`, sign in to the backup Google account, paste the token
+                         # (scope 1 is needed to use a folder you made yourself; use a Google account kept only for backups)
+  echo 'OFFSITE="gdrive:"' | sudo tee /root/.faatix-backup.conf && sudo chmod 600 /root/.faatix-backup.conf
   sudo cp /opt/faatix/deploy/backup-mysql.sh /usr/local/bin/faatix-backup && sudo /usr/local/bin/faatix-backup   # try it
   ```
   Each night a **new** file is uploaded and files older than 30 days (`OFFSITE_DAYS`) are deleted for good (not to the Drive
