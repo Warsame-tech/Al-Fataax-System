@@ -76,7 +76,8 @@ export async function poolFor(businessId) {
   if (!reg || reg.mode !== "dedicated" || !["ready", "migrating"].includes(reg.status)) return corePool;
   let p = pools.get(Number(businessId));
   if (!p) {
-    p = mysql.createPool({ ...connectionOf(reg), waitForConnections: true, connectionLimit: 5, charset: "utf8mb4", dateStrings: true });
+    // up to 5 at once; a quiet business keeps at most 1 open (idle ones close after a minute), so many businesses fit in MySQL's limit
+    p = mysql.createPool({ ...connectionOf(reg), waitForConnections: true, connectionLimit: 5, maxIdle: 1, idleTimeout: 60000, charset: "utf8mb4", dateStrings: true });
     pools.set(Number(businessId), p);
   }
   return p;

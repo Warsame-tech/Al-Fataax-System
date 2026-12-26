@@ -254,8 +254,30 @@ to Cloudflare (free) and use its certbot plugin.
   (sudo crontab -l 2>/dev/null; echo "30 2 * * * /usr/local/bin/faatix-backup >> /var/log/faatix-backup.log 2>&1") | sudo crontab -
   ```
   Backups are in `/var/backups/faatix`, the last 14 days are kept.
-* **A copy away from the server** (a broken server loses its own backups): once a week click **Download all (.sql)** on
-  `/admin/backups` and keep the file on your computer / a USB disk / cloud drive. Contabo also sells automatic snapshots.
+* **A copy away from the server** (a broken server loses its own backups) — Google Drive, automatic:
+  ```bash
+  sudo apt install -y rclone
+  sudo rclone config     # n → name gdrive → storage "drive" → scope 2 (drive.file: rclone sees only the files it made)
+                         # → "Use auto config?" n → on a PC with a browser run the shown `rclone authorize ...`, paste the token
+  echo 'OFFSITE="gdrive:Faatix-backups"' | sudo tee /root/.faatix-backup.conf && sudo chmod 600 /root/.faatix-backup.conf
+  sudo cp /opt/faatix/deploy/backup-mysql.sh /usr/local/bin/faatix-backup && sudo /usr/local/bin/faatix-backup   # try it
+  ```
+  Each night a **new** file is uploaded and files older than 30 days (`OFFSITE_DAYS`) are deleted for good (not to the Drive
+  trash), so Drive holds about 30 files (~15 MB each today). The files are encrypted: Google can't read them, and nobody can
+  without `/root/.faatix-backup-key` — keep a copy of that key (and of `server/.env`) away from the server.
+  Without rclone: once a week click **Download all (.sql)** on `/admin/backups` and keep the file elsewhere.
+* **Test restore, once a month:** `sudo bash /opt/faatix/deploy/restore-test.sh` loads the newest backup under other names
+  (`rt_…`), with a MySQL account that can touch only `rt_…` databases, compares tables, procedures and rows with the live
+  databases, then removes the copies. It never touches the live data. (First run, 26 Dec 2026: passed, 62 s.)
+
+## 11b. Server tuning (done 26 Dec 2026, 8 GB server)
+
+* **Swap** 2 GB (`/swapfile`, in `/etc/fstab`, `vm.swappiness=10`): if memory fills up, Linux slows down instead of
+  stopping MySQL.
+* **MySQL** `/etc/mysql/mysql.conf.d/zz-faatix.cnf`: `max_connections=500`, `innodb_buffer_pool_size=3G`,
+  `table_open_cache=8000`, `table_definition_cache=4000`. The app's connection pools close unused connections after a minute
+  (a quiet business keeps at most 1 open), so 30–50 businesses fit easily.
+* On a bigger server raise `innodb_buffer_pool_size` to about 40% of the memory.
 
 ## 12. Check everything
 

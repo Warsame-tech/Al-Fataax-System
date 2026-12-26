@@ -15,6 +15,7 @@ export const corePool = mysql.createPool({
   ...(env.dbApp || env.db),   // the restricted application account when DB_APP_USER is set (lib/dbSecurity.js)
   waitForConnections: true,
   connectionLimit: 10,
+  maxIdle: 3, idleTimeout: 60000,   // unused connections above 3 are closed after a minute
   charset: "utf8mb4",
   dateStrings: true   // return DATE/DATETIME exactly as stored (no timezone shifts)
 });
