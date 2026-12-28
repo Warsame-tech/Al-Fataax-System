@@ -2299,14 +2299,14 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .backup-all .panel-card__title { margin-bottom: 4px; }
 .backup-all p { max-width: 680px; }
 
-/* Invoices / purchases: the add-product box in its own light blue, so it stands out from the rest of the form */
-.lines__picker { display: grid; gap: 6px; padding: 12px; border-radius: 16px; background: #eef5ff; border: 1.5px solid #c9dcff; }
-.sselect--picker .sselect__btn { background: #fff; border-color: #9fc2ff; min-height: 48px; font-weight: 500; }
-.sselect--picker .sselect__btn .sselect__icon { color: #2373f4; }
-.sselect--picker.is-open .sselect__btn, .sselect--picker .sselect__btn:focus-visible { border-color: #2373f4; box-shadow: 0 0 0 3px rgba(35, 115, 244, .15); }
-.sselect--picker .sselect__panel { border: 1.5px solid #c9dcff; }
-.sselect--picker .sselect__search { background: #f6f9ff; }
-.lines__hint { display: flex; align-items: center; gap: 6px; color: #3d5a99; font-size: .8rem; }
+/* Invoices / purchases: the add-product box in purple, a colour used nowhere else on these forms, so it is found at once */
+.lines__picker { display: grid; gap: 8px; padding: 14px; border-radius: 16px; background: #ede4ff; border: 2px solid #8b5cf6; }
+.sselect--picker .sselect__btn { background: #fff; border-color: #a78bfa; min-height: 48px; font-weight: 500; }
+.sselect--picker .sselect__btn .sselect__icon { color: #6d28d9; }
+.sselect--picker.is-open .sselect__btn, .sselect--picker .sselect__btn:focus-visible { border-color: #6d28d9; box-shadow: 0 0 0 3px rgba(109, 40, 217, .2); }
+.sselect--picker .sselect__panel { border: 1.5px solid #a78bfa; }
+.sselect--picker .sselect__search { background: #f8f5ff; }
+.lines__hint { display: flex; align-items: center; gap: 6px; color: #4c1d95; font-size: .8rem; }
 .lines__hint .icon { width: 15px; height: 15px; flex: none; }
 /* the invoice form: not wider than a document page */
 .page--narrow { max-width: 1040px; margin-inline: auto; width: 100%; }
