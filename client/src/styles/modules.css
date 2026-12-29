@@ -2300,13 +2300,24 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .backup-all p { max-width: 680px; }
 
 /* Invoices / purchases: the whole products section (search, lines, buttons) in purple, a colour used nowhere else on
-   these forms, so it is found at once; the drop-down itself stays plain white */
+   these forms, so it is found at once */
 .panel-card:has(> .lines) { background: #ede4ff; border: 2px solid #8b5cf6; }
 .lines__picker { display: grid; gap: 8px; }
 .sselect--picker .sselect__btn { background: #fff; min-height: 48px; font-weight: 500; }
 .lines .table-wrap { background: #fff; }
 .lines__hint { display: flex; align-items: center; gap: 6px; color: #4c1d95; font-size: .8rem; }
 .lines__hint .icon { width: 15px; height: 15px; flex: none; }
+/* Invoices / purchases: the search drop-downs (customer, supplier, product) in light mint, closed and open;
+   "+ New customer / supplier" stays in view at the bottom of a long list */
+.doc-form .sselect__btn:not(:disabled) { background: #dcf7ec; }
+.doc-form .sselect__btn:not(:disabled):not(.has-error) { border-color: #3fb68f; }
+.doc-form .sselect.is-open .sselect__btn { box-shadow: 0 0 0 3px rgba(63, 182, 143, .22); }
+.doc-form .sselect__value.is-placeholder, .doc-form .sselect__btn .icon { color: #245c4a; }
+.doc-form .sselect__panel { background: #effbf6; border-color: #3fb68f; }
+.doc-form .sselect__search input { background: #fff; border-color: #a9dcc9; }
+.doc-form .sselect__list li small { color: #4b6b60; }
+.doc-form .sselect__list li.is-hover, .doc-form .sselect__list li[aria-selected="true"] { background: #cdf0e1; }
+.doc-form .sselect__create { position: sticky; bottom: 0; background: #effbf6; }
 /* the invoice form: not wider than a document page */
 .page--narrow { max-width: 1040px; margin-inline: auto; width: 100%; }
 .sselect__list li.is-dim { opacity: .55; }

@@ -6,7 +6,7 @@ import { apiRequest } from "../../services/api.js";
 import { PageHeader, Tabs, useApi, usePerm, useSubmit, useMoney, Field, FormError, Money, EmptyState, Loading, SearchBox, PaymentFields, StatusBadge, DateRange, daysAgo, isoDate, Modal, ReasonModal, ActionMenu } from "../ui.jsx";
 import LineItems from "./LineItems.jsx";
 import SearchSelect from "../SearchSelect.jsx";
-import { PaymentModal } from "./Parties.jsx";
+import { PaymentModal, PartyForm } from "./Parties.jsx";
 import { qty, date, fill } from "../format.js";
 import { useDraft, DraftBar } from "../Drafts.jsx";
 import { useProfile } from "../profile.js";
@@ -302,6 +302,9 @@ function PurchaseForm({ onDone }) {
   const [f, setF] = useState({ supplierId: "", amountPaid: "", method: "cash", bankAccountId: "", reference: "", mode: "receive",
     expectedDate: "", paymentTerms: "", discount: "", extraCosts: "", notes: "", locationId: "" });
   const [lines, setLines] = useState([]);
+  const [newSupplier, setNewSupplier] = useState(null);   // typed name for the "New supplier" form
+  const [added, setAdded] = useState([]);                 // suppliers registered here (chosen at once, before the list reloads)
+  const supplierList = [...(suppliers.data?.suppliers || []), ...added.filter((a) => !(suppliers.data?.suppliers || []).some((s) => s.id === a.id))];
   const draft = useDraft("purchase");
   const mode = profile.purchaseOrders ? f.mode || "receive" : "receive";
   const ordering = mode !== "receive";
@@ -317,15 +320,17 @@ function PurchaseForm({ onDone }) {
     if (await sub.run(() => apiRequest("/api/purchases", { method: "POST", body }))) { await draft.finish(); onDone(); }
   };
   return (
+    <>
     <form onSubmit={save} className="doc-form">
       <DraftBar draft={draft} canSave={lines.length > 0 || Boolean(f.supplierId)}
-        title={`${(suppliers.data?.suppliers || []).find((x) => String(x.id) === String(f.supplierId))?.name || t("ui.purchases.title")} · ${m(total)}`}
+        title={`${supplierList.find((x) => String(x.id) === String(f.supplierId))?.name || t("ui.purchases.title")} · ${m(total)}`}
         getData={() => ({ f, lines })} onLoad={(d) => { setF((x) => ({ ...x, ...d.f, mode: d.f?.mode || (d.f?.receive === false ? "order" : "receive") })); setLines(d.lines || []); }} />
       <section className="panel-card form-grid form-grid--2">
         <div className="ff">
           <span className="ff__label">{t("ui.common.supplier")}</span>
           <SearchSelect value={f.supplierId} onChange={(v) => setF({ ...f, supplierId: v })} searchPlaceholder={t("ui.common.searchPh")} invalid={Boolean(sub.fieldErrors.supplierId)}
-            options={(suppliers.data?.suppliers || []).map((s) => ({ value: s.id, label: s.name, sub: [s.phone, s.address].filter(Boolean).join(" · ") }))} />
+            options={supplierList.map((s) => ({ value: s.id, label: s.name, sub: [s.phone, s.address].filter(Boolean).join(" · ") }))}
+            onCreate={can("suppliers.edit") ? (text) => setNewSupplier(text) : undefined} createLabel={t("ui.parties.newSupplier")} />
           {sub.fieldErrors.supplierId && <span className="ff__error">{t("ui.errors.required")}</span>}
         </div>
         {profile.purchaseOrders ? (
@@ -376,5 +381,15 @@ function PurchaseForm({ onDone }) {
         <button type="submit" className="btn btn--primary btn--lg" disabled={sub.busy || !lines.length}><Icon name="check" /><span>{t(mode === "draft" ? "ui.purchases.saveDraftOrder" : ordering ? "ui.purchases.createOrder" : "ui.purchases.create")}</span></button>
       </div>
     </form>
+    {/* outside the purchase form, so saving the supplier does not submit the purchase */}
+    {newSupplier !== null && (
+      <PartyForm kind="suppliers" party={{ name: newSupplier }} onClose={() => setNewSupplier(null)} onSaved={(created) => {
+        setAdded((x) => [...x, created]);
+        setF((x) => ({ ...x, supplierId: created.id }));
+        setNewSupplier(null);
+        suppliers.reload();
+      }} />
+    )}
+    </>
   );
 }

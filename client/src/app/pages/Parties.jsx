@@ -147,7 +147,8 @@ function WalkInReceipts({ walkIn, onClose }) {
   );
 }
 
-function PartyForm({ kind, party, onClose, onSaved }) {
+/* Add / edit a customer or supplier; also opened from a new purchase. onSaved(created) gets { id, … } for a new one. */
+export function PartyForm({ kind, party, onClose, onSaved }) {
   const { t } = useLanguage();
   const can = usePerm();
   const isNew = !party.id;
@@ -158,13 +159,14 @@ function PartyForm({ kind, party, onClose, onSaved }) {
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const save = async (e) => {
     e.preventDefault();
-    if (await sub.run(() => apiRequest(isNew ? `/api/${kind}` : `/api/${kind}/${party.id}`, { method: isNew ? "POST" : "PUT", body: f }))) onSaved();
+    const r = await sub.run(() => apiRequest(isNew ? `/api/${kind}` : `/api/${kind}/${party.id}`, { method: isNew ? "POST" : "PUT", body: f }));
+    if (r) onSaved(isNew ? { ...f, id: r.id } : undefined);
   };
   const title = isCustomer ? (isNew ? "ui.parties.addCustomer" : "ui.parties.editCustomer") : (isNew ? "ui.parties.addSupplier" : "ui.parties.editSupplier");
   return (
     <Modal title={t(title)} onClose={onClose}>
       <form onSubmit={save} className="form-grid form-grid--2">
-        <Field label={t("ui.common.name")} error={sub.fieldErrors.name} full><input className="input" value={f.name} onChange={set("name")} /></Field>
+        <Field label={t("ui.common.name")} error={sub.fieldErrors.name} full><input className="input" value={f.name} onChange={set("name")} autoFocus={isNew} /></Field>
         <Field label={t("ui.common.phone")}><input className="input" type="tel" value={f.phone} onChange={set("phone")} /></Field>
         <Field label={t("ui.common.email")} error={sub.fieldErrors.email}><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
         <Field label={t("ui.common.address")} full><input className="input" value={f.address} onChange={set("address")} /></Field>
