@@ -2299,13 +2299,16 @@ a.admin-who:hover { background: rgba(255, 255, 255, .12); }
 .backup-all .panel-card__title { margin-bottom: 4px; }
 .backup-all p { max-width: 680px; }
 
-/* Invoices / purchases: the whole products section (search, lines, buttons) in purple, a colour used nowhere else on
-   these forms, so it is found at once */
-.panel-card:has(> .lines) { background: #ede4ff; border: 2px solid #8b5cf6; }
+/* Invoices / purchases: the table where the products are entered (name, quantity, price, total) in purple, a colour used
+   nowhere else on these forms; the section around it is a plain white card */
 .lines__picker { display: grid; gap: 8px; }
 .sselect--picker .sselect__btn { background: #fff; min-height: 48px; font-weight: 500; }
-.lines .table-wrap { background: #fff; }
-.lines__hint { display: flex; align-items: center; gap: 6px; color: #4c1d95; font-size: .8rem; }
+.lines .table-wrap { background: #ede4ff; border: 2px solid #8b5cf6; }
+.lines .lines__table th, .lines .lines__table tfoot td { background: #ddcffc; color: #3b1a78; }
+.lines .lines__table tbody td { background: #ede4ff; border-color: #d3c2f7; }
+.lines .lines__table .cell-sub:not(.is-neg):not(.lines__locked) { color: #5b4a80; }
+.lines .lines__table .input:not(.has-error):not(:focus) { border-color: #bfa8f0; }
+.lines__hint { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8rem; }
 .lines__hint .icon { width: 15px; height: 15px; flex: none; }
 /* Invoices / purchases: the search drop-downs (customer, supplier, product) in light mint, closed and open;
    "+ New customer / supplier" stays in view at the bottom of a long list */
