@@ -152,7 +152,7 @@ TENANT_DB_USER_HOST=%
 BACKUP_DIR=/var/lib/faatix/backups
 BACKUP_KEY=paste-openssl-rand-hex-32
 
-# empty for now: businesses use https://faatix.com/b/<name>. Set to faatix.com after step 10 (wildcard certificate).
+# empty for now: businesses use https://faatix.com/b/<name>. Set to faatix.com after step 10.
 BASE_DOMAIN=
 WEBSITE_ORIGIN=
 ALLOW_SELF_SIGNUP=false
@@ -228,20 +228,29 @@ curl -s http://127.0.0.1:5000/api/health    # {"status":"ok",…,"database":"con
 
 Businesses sign in at **https://faatix.com/b/their-name** (the link is on each business's page in the super admin).
 
-## 10. Subdomains (alpha.faatix.com) — optional, can be done later
+## 10. Subdomains (alpha.faatix.com) — every business on its own address
 
-Subdomains need a **wildcard** certificate, which Let's Encrypt only gives by a DNS check:
+Done on the live server on 28 Dec 2026 for **faatix.tech** (registered at Contabo, which made the `@`, `www` and `*` records
+itself). A wildcard certificate would need a DNS check by hand every 90 days, so the server uses one normal certificate that
+lists the main domain and each business; `domain-certs.sh` adds new businesses to it (up to 100 names).
+
 ```bash
-sudo certbot certonly --manual --preferred-challenges dns -d faatix.com -d '*.faatix.com'
+D=faatix.tech      # your domain; its A records @, www and * must already show this server's IP
+sudo install -m 700 /opt/faatix/deploy/domain-certs.sh /usr/local/bin/faatix-domain-certs
+echo "DOMAIN=\"$D\"" | sudo tee /root/.faatix-domain.conf
+# first only the port-80 block (the https blocks need the certificate), then the certificate, then the whole file
+sed "s/faatix\.tech/$D/g" /opt/faatix/deploy/nginx-domain.conf > /tmp/fd.conf
+awk '{print} /^}/{exit}' /tmp/fd.conf | sudo tee /etc/nginx/sites-available/faatix-domain > /dev/null
+sudo ln -sfn /etc/nginx/sites-available/faatix-domain /etc/nginx/sites-enabled/faatix-domain
+sudo nginx -t && sudo systemctl reload nginx && sudo faatix-domain-certs --now
+sudo install -m 644 /tmp/fd.conf /etc/nginx/sites-available/faatix-domain && sudo nginx -t && sudo systemctl reload nginx
+(sudo crontab -l; echo '*/10 * * * * /usr/local/bin/faatix-domain-certs >> /var/log/faatix-domain-certs.log 2>&1') | sudo crontab -
 ```
-Certbot shows a TXT value: Namecheap → Advanced DNS → add **TXT Record**, host `_acme-challenge`, that value; wait a few
-minutes, press Enter. Then in `/etc/nginx/sites-available/faatix` point `ssl_certificate` / `ssl_certificate_key` to
-`/etc/letsencrypt/live/faatix.com/` (certbot prints the paths), set `BASE_DOMAIN=faatix.com` in `server/.env`, and:
-```bash
-sudo nginx -t && sudo systemctl reload nginx && sudo systemctl restart faatix
-```
-Manual DNS certificates must be renewed by hand every 90 days (same command). To make it automatic, move the domain's DNS
-to Cloudflare (free) and use its certbot plugin.
+In `server/.env` set `BASE_DOMAIN=faatix.tech` and `CLIENT_ORIGIN=https://faatix.tech`, then `sudo systemctl restart faatix`.
+
+* A **new business** (or a changed subdomain) works with HTTPS about 10 minutes later. Until then use its `/b/<name>` link.
+* Certbot renews the certificate by itself. Log: `/var/log/faatix-domain-certs.log`.
+* `/b/<name>` links and the old server address keep working. People sign in once more on a new address.
 
 ## 11. Backups
 
