@@ -113,7 +113,6 @@ export default function Receipt() {
             <div key={k} className="thermal__row" role="row">
               <span role="cell" className="thermal__name">{i.name}
                 {i.devices?.map((d) => <small key={d.id} className="thermal__device">{d.label}</small>)}
-                {i.rolls?.map((r) => <small key={r.code} className="thermal__device">{fill(t("ui.fabric.cutFrom"), { code: r.code, m: qty(yd(r.meters)) })}</small>)}
                 <PriceDetailLine detail={i.priceDetail} className="thermal__device" />
                 <MenuDetailLine detail={i.priceDetail} className="thermal__device" />
                 {i.warranty && i.warranty.status !== "void" && <small className="thermal__device">{fill(t("ui.warranty.receiptLine"), { n: i.warranty.months, date: date(i.warranty.endDate, lang) })}</small>}
@@ -187,13 +186,13 @@ function ReturnLength({ sale, items, onClose, onDone }) {
           <p className="modal__help">{t("ui.fabric.returnHelp")}</p>
           <Field label={t("ui.common.item")} error={sub.fieldErrors.itemId}>
             <select className="input" value={f.itemId} onChange={(e) => setF({ ...f, itemId: e.target.value })}>
-              {items.map((i) => <option key={i.id} value={i.id}>{i.name} · {yardText(i.baseQty)} ({i.rolls.map((x) => x.code).join(", ")})</option>)}
+              {items.map((i) => <option key={i.id} value={i.id}>{i.name} · {yardText(i.baseQty)}</option>)}
             </select>
           </Field>
           <Field label={t("ui.fabric.length")} error={sub.fieldErrors.length} hint={item ? fill(t("ui.fabric.upTo"), { m: qty(yd(item.baseQty)) }) : null}>
             <div className="qty-unit">
               <input className="input" type="number" min="0" step="any" value={f.length} onChange={(e) => setF({ ...f, length: e.target.value })} placeholder={t("ui.fabric.length")} />
-              <select className="input input--auto" value={f.lengthUnit} onChange={(e) => setF({ ...f, lengthUnit: e.target.value })} aria-label={t("ui.fabric.lengthUnit")}><option value="yard">yd</option><option value="meter">m</option></select>
+              <span>yd</span>
             </div>
           </Field>
           <Field label={t("ui.common.reason")} error={sub.fieldErrors.reason}><input className="input" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder={t("ui.common.reasonPh")} /></Field>

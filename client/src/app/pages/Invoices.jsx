@@ -12,6 +12,7 @@ import SearchSelect from "../SearchSelect.jsx";
 import { VAT_RATE, vatOf } from "../vat.js";
 import { useDraft, DraftBar } from "../Drafts.jsx";
 import { unitsPer, packPrice } from "../packaging.js";
+import { fabricPrice, plainYards } from "../Fabric.jsx";
 
 const STATUSES = ["", "draft", "unpaid", "partially_paid", "overdue", "paid", "cancelled"];
 
@@ -237,7 +238,7 @@ export function InvoiceForm() {
       <PageHeader icon="receipt" title={editing ? fill(t("ui.invEdit.editTitle"), { number: edInv?.number }) : t("ui.invoices.new")} back={editing ? `/app/invoices/${editId}` : "/app/m/invoices"} actions={
         !editing && <DraftBar draft={draft} canSave={lines.length > 0 || Boolean(f.customerId)}
           title={`${list.find((c) => String(c.id) === String(f.customerId))?.name || t("ui.invoices.title")} · ${m(total)}`}
-          getData={() => ({ f, lines })} onLoad={(d) => { setF((x) => ({ ...x, ...d.f })); setLines(d.lines || []); }} />
+          getData={() => ({ f, lines })} onLoad={(d) => { setF((x) => ({ ...x, ...d.f })); setLines(plainYards(d.lines || [], (p) => fabricPrice(p, null, "yard", d.f?.priceList))); }} />
       } />
       <form onSubmit={save} className="doc-form">
         {editing && <p className={"form-status " + (posted ? "form-status--info" : "form-status--success") + " inv-edit-rule"}><Icon name="info" /> {t(`ui.invEdit.statusRules.${status}`)}{paidSoFar > 0 && <> · {fill(t("ui.invEdit.paidSoFar"), { amount: m(paidSoFar) })}</>}</p>}

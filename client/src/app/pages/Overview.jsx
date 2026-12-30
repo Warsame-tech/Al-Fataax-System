@@ -42,7 +42,7 @@ function RollFigures({ rolls }) {
           <ul className="ov-list">
             {rolls.least.map((r) => (
               <li key={r.id} className="ov-row">
-                <div className="ov-row__main"><strong>{r.code} · {r.product}</strong><small>{r.location}</small></div>
+                <div className="ov-row__main"><strong>{r.product}</strong><small>{r.location}</small></div>
                 <span className="ov-row__qty ov-row__qty--plain">{fill(t("app.stock.ofLeft"), { left: yards(r.yards), of: yards(r.of) })}</span>
               </li>
             ))}

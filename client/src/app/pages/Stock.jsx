@@ -9,7 +9,7 @@ import ProductPicker, { FoundCard } from "../ProductPicker.jsx";
 import { useDraft, DraftBar } from "../Drafts.jsx";
 import { unitsOf, unitsPer, breakdown } from "../packaging.js";
 import { DeviceEntry, DevicePicker, deviceText } from "../Devices.jsx";
-import { isRoll, RollEntry, RollPicker, rollsPayload, rollsVerified, rollAvailable, toMeters, yd, yardText, perYard, stockNumber, stockUnit, stockText } from "../Fabric.jsx";
+import { isRoll, RollEntry, rollsPayload, rollsVerified, toMeters, yd, yardText, perYard, stockNumber, stockUnit, stockText } from "../Fabric.jsx";
 
 /* serial / IMEI products (electronics): new units need their numbers, units leaving are the exact devices */
 const tracked = (p) => ["serial", "imei", "serial_imei"].includes(p?.tracking);
@@ -321,7 +321,7 @@ function AddStock({ locationsApi }) {
                 <button type="button" className="icon-btn" onClick={() => setLines((ls) => ls.filter((x) => x.product.id !== l.product.id))} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
                 {isRoll(l.product) && (
                   <div className="stock-lines__batch">
-                    <RollEntry value={l.rolls} withCost errors={sub.fieldErrors} field={`items.${lines.indexOf(l)}.rolls`}
+                    <RollEntry value={l.rolls} errors={sub.fieldErrors} field={`items.${lines.indexOf(l)}.rolls`}
                       onChange={(rolls) => setLines((ls) => ls.map((x) => (x.product.id === l.product.id ? { ...x, rolls } : x)))} />
                   </div>
                 )}
@@ -400,7 +400,7 @@ function OpeningStock({ locationsApi }) {
         {product && tracked(product) && Number.isInteger(Number(f.qty)) && Number(f.qty) > 0 && (
           <DeviceEntry tracking={product.tracking} qty={Number(f.qty)} value={f.devices || []} onChange={(devices) => setF((x) => ({ ...x, devices }))} errors={sub.fieldErrors} />
         )}
-        {product && isRoll(product) && <RollEntry withCost value={f.rolls || NEW_ROLLS} onChange={(rolls) => setF((x) => ({ ...x, rolls }))} errors={sub.fieldErrors} />}
+        {product && isRoll(product) && <RollEntry value={f.rolls || NEW_ROLLS} onChange={(rolls) => setF((x) => ({ ...x, rolls }))} errors={sub.fieldErrors} />}
         {here?.hasOpening && <p className="form-status form-status--error">{fill(t("ui.stock.openingExistsHere"), { location: here.location })}</p>}
         {sub.formError && <p className="form-status form-status--error" role="alert">{errText(sub.formError)}</p>}
         <Done text={done} />
@@ -591,14 +591,13 @@ function TransferStock({ locationsApi }) {
     });
   }, [from, lines.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (p) => { setDone(null); setLines((ls) => (ls.some((l) => l.product.id === p.id) ? ls : [...ls, { product: p, qty: "", available: null, availableAt: null }])); };
-  // rolls: a part of a roll is typed in yards; whole rolls move what is left on them (meters)
-  const lineMeters = (l) => (isRoll(l.product) && l.part ? toMeters(l.qty, "yard") : Number(l.qty));
-  const tooLong = (l) => Boolean(l.part && l.cutRoll) && toMeters(l.qty, "yard") > rollAvailable(l.cutRoll) + 0.00051;
-  const bad = (l) => !(Number(l.qty) > 0) || tooLong(l) || (l.available !== null && lineMeters(l) > l.available + (isRoll(l.product) ? 0.00051 : 0.00005));
+  // fabric rolls: the length to move, in yards (any rolls that have it)
+  const lineMeters = (l) => (isRoll(l.product) ? toMeters(l.qty, "yard") : Number(l.qty));
+  const bad = (l) => !(Number(l.qty) > 0) || (l.available !== null && lineMeters(l) > l.available + (isRoll(l.product) ? 0.00051 : 0.00005));
   const [pickFor, setPickFor] = useState(null);
   const save = async () => {
     const r = await sub.run(() => apiRequest("/api/stock/transfer", { method: "POST", body: { fromLocationId: from, toLocationId: to, reference: f.reference, notes: f.notes,
-      items: lines.map((l) => ({ productId: l.product.id, qty: lineMeters(l), ...(tracked(l.product) ? { deviceIds: l.deviceIds || [] } : {}), ...(isRoll(l.product) ? (l.part ? { cut: { rollId: l.cutRoll?.id, length: Number(l.qty), lengthUnit: "yard" } } : { rollIds: l.rollIds || [] }) : {}) })) } }));
+      items: lines.map((l) => ({ productId: l.product.id, qty: Number(l.qty), ...(tracked(l.product) ? { deviceIds: l.deviceIds || [] } : {}), ...(isRoll(l.product) ? { lengthUnit: "yard" } : {}) })) } }));
     setConfirming(false);
     if (r) { draft.finish(); setDone(fill(t("ui.stock.transferDone"), { n: r.count, from: nameOf(from), to: nameOf(to), ref: r.transferRef })); setLines([]); }
   };
@@ -627,27 +626,12 @@ function TransferStock({ locationsApi }) {
               <li key={l.product.id}>
                 <span className="prod-thumb">{l.product.imagePath ? <img src={fileUrl(l.product.imagePath)} alt="" /> : <Icon name="package" />}</span>
                 <div className="stock-lines__name"><strong>{l.product.name}</strong><small>{l.available === null ? "…" : fill(t("ui.stock.availableAt"), { qty: qty(stockNumber(l.product, l.available)), unit: stockUnit(l.product), location: nameOf(from) })}</small></div>
-                {isRoll(l.product) ? (
-                  <div className="roll-move">
-                    <div className="seg seg--sm">{[false, true].map((part) => <button key={String(part)} type="button" aria-pressed={Boolean(l.part) === part}
-                      onClick={() => setLines((ls) => ls.map((x) => (x.product.id === l.product.id ? { ...x, part, qty: "", rollIds: [], cutRoll: null } : x)))}>{t(part ? "ui.fabric.partRoll" : "ui.fabric.wholeRolls")}</button>)}</div>
-                    {l.part ? (<>
-                      <button type="button" className="btn btn--outline btn--sm" onClick={() => setPickFor(l.product.id)}><Icon name="roll" /><span>{l.cutRoll ? `${l.cutRoll.code} · ${yardText(rollAvailable(l.cutRoll))}` : t("ui.fabric.chooseRoll")}</span></button>
-                      <label className="stock-lines__qty">
-                        <input className={"input" + (l.qty !== "" && tooLong(l) ? " has-error" : "")} type="number" min="0" step="any" value={l.qty} disabled={!l.cutRoll}
-                          onChange={(e) => setLines((ls) => ls.map((x) => (x.product.id === l.product.id ? { ...x, qty: e.target.value } : x)))} placeholder="0" aria-label={t("ui.fabric.length")} />
-                        <span>yd</span>
-                      </label>
-                    </>) : (
-                      <button type="button" className="btn btn--outline btn--sm" onClick={() => setPickFor(l.product.id)}><Icon name="roll" /><span>{fill(t("ui.fabric.rollsChosen"), { n: (l.rollIds || []).length })}{Number(l.qty) > 0 ? ` · ${yardText(l.qty)}` : ""}</span></button>
-                    )}
-                  </div>
-                ) : tracked(l.product) ? (
+                {tracked(l.product) ? (
                   <button type="button" className="btn btn--outline btn--sm" onClick={() => setPickFor(l.product.id)}><Icon name="smartphone" /><span>{fill(t("ui.devices.count"), { n: (l.deviceIds || []).length })}</span></button>
                 ) : (
                   <label className="stock-lines__qty">
                     <input className={"input" + (l.qty !== "" && bad(l) ? " has-error" : "")} type="number" min="0" step="any" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.product.id === l.product.id ? { ...x, qty: e.target.value } : x)))} placeholder="0" aria-label={t("ui.common.qty")} />
-                    <span>{l.product.unit}</span>
+                    <span>{stockUnit(l.product)}</span>
                   </label>
                 )}
                 <button type="button" className="icon-btn" onClick={() => setLines((ls) => ls.filter((x) => x.product.id !== l.product.id))} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
@@ -657,14 +641,6 @@ function TransferStock({ locationsApi }) {
         )}
         {pickFor && (() => {
           const l = lines.find((x) => x.product.id === pickFor);
-          if (l && isRoll(l.product) && l.part) {
-            return <RollPicker product={l.product} sellable={false} locationId={from} title={fill(t("ui.fabric.chooseMove"), { name: l.product.name })} onClose={() => setPickFor(null)} filter={(r) => r.status === "available"}
-              onDone={(ids, rolls) => { setLines((ls) => ls.map((x) => (x.product.id === pickFor ? { ...x, cutRoll: rolls[0] } : x))); setPickFor(null); }} />;
-          }
-          if (l && isRoll(l.product)) {
-            return <RollPicker product={l.product} multi sellable={false} locationId={from} value={l.rollIds || []} title={fill(t("ui.fabric.chooseMove"), { name: l.product.name })} onClose={() => setPickFor(null)}
-              onDone={(ids, rolls) => { setLines((ls) => ls.map((x) => (x.product.id === pickFor ? { ...x, rollIds: ids, qty: String(r4(rolls.reduce((s, r) => s + r.remaining, 0))) } : x))); setPickFor(null); }} />;
-          }
           return l ? <DevicePicker product={l.product} locationId={from} value={l.deviceIds || []} onClose={() => setPickFor(null)}
             onDone={(ids) => { setLines((ls) => ls.map((x) => (x.product.id === pickFor ? { ...x, deviceIds: ids, qty: String(ids.length) } : x))); setPickFor(null); }} /> : null;
         })()}
@@ -678,7 +654,7 @@ function TransferStock({ locationsApi }) {
         <Modal title={t("ui.stock.confirmTransfer")} onClose={() => setConfirming(false)}>
           <div className="form-grid">
             <p className="modal__help"><strong>{nameOf(from)}</strong> → <strong>{nameOf(to)}</strong></p>
-            <ul className="pay-list">{lines.map((l) => <li key={l.product.id}><strong>{stockText(l.product, lineMeters(l))}</strong> · {l.product.name}{isRoll(l.product) && <small className="muted"> ({l.part ? l.cutRoll?.code : fill(t("ui.fabric.rollsCount"), { n: (l.rollIds || []).length })})</small>}</li>)}</ul>
+            <ul className="pay-list">{lines.map((l) => <li key={l.product.id}><strong>{stockText(l.product, lineMeters(l))}</strong> · {l.product.name}</li>)}</ul>
             <div className="form-actions sheet-actions">
               <button type="button" className="btn btn--outline" onClick={() => setConfirming(false)}>{t("ui.common.cancel")}</button>
               <button type="button" className="btn btn--primary" disabled={sub.busy} onClick={save}>{t(sub.busy ? "ui.common.saving" : "ui.stock.confirm")}</button>

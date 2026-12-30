@@ -9,7 +9,7 @@ import { defaultLocationId, activeLocation } from "../lib/stock.js";
 import { productName } from "../lib/productName.js";
 import { readBatch } from "../lib/batches.js";
 import { isTracked, readNewDevices, addDevices, pickDevices, updateDevices } from "../lib/devices.js";
-import { isRoll, readNewRolls, addRolls, sumMeters, lockRoll, rollEvent, rollValues, averageRollCost, cutOffPiece, toMeters, toYards, refreshRollCost, snapLength, freeLength } from "../lib/rolls.js";
+import { isRoll, readNewRolls, addRolls, sumMeters, lockRoll, rollEvent, rollValues, averageRollCost, cutOffPiece, poolRolls, takeFrom, poolLength, toMeters, toYards, refreshRollCost, snapLength, freeLength } from "../lib/rolls.js";
 import { recordOpening } from "../lib/opening.js";
 import { locationSql } from "../lib/branches.js";
 
@@ -21,7 +21,7 @@ import { locationSql } from "../lib/branches.js";
  * Manual movements carry ref_type 'stock'; only those (and transfers) can be reversed here —
  * sales, invoices and purchases are corrected from their own modules.
  * Fabric sold from rolls: stock comes in as rolls (rolls: [{ code?, declared?, verified }], lengthUnit meter | yard),
- * a transfer moves whole rolls (rollIds), and a roll's own length is corrected on the Rolls page (routes/rolls.js).
+ * a transfer moves a length (qty + lengthUnit, from whichever rolls have it) or named rolls (rollIds), and a roll's own length is corrected on the Rolls page (routes/rolls.js).
  */
 const router = Router();
 router.use(requireAuth);
@@ -316,7 +316,7 @@ router.post("/adjust", requirePerm("stock.adjust"), ah(async (req, res) => {
 router.post("/transfer", requirePerm("stock.transfer"), ah(async (req, res) => {
   const b = req.body || {};
   const bid = req.business.id;
-  const items = Array.isArray(b.items) ? b.items.slice(0, 200).map((x) => ({ productId: id(x?.productId), qty: quantity(x?.qty), deviceIds: x?.deviceIds, rollIds: x?.rollIds, cut: x?.cut })) : [];
+  const items = Array.isArray(b.items) ? b.items.slice(0, 200).map((x) => ({ productId: id(x?.productId), qty: quantity(x?.qty), deviceIds: x?.deviceIds, rollIds: x?.rollIds, cut: x?.cut, lengthUnit: x?.lengthUnit })) : [];
   const e = {};
   if (!items.length) e.items = "required";
   items.forEach((x, i) => { if (!x.productId) e[`items.${i}.productId`] = "required"; if (Number.isNaN(x.qty) && !Array.isArray(x.rollIds) && !x.cut) e[`items.${i}.qty`] = "invalidAmount"; });
@@ -347,6 +347,23 @@ router.post("/transfer", requirePerm("stock.transfer"), ah(async (req, res) => {
         const m = await moveStock(conn, { ...common, qtyChange: -meters, type: "transfer_out", locationId: from.id });
         await moveStock(conn, { ...common, qtyChange: meters, type: "transfer_in", locationId: to.id });
         await cutOffPiece(conn, { businessId: bid, product, rollId: x.cut.rollId, meters, fromId: from.id, toId: to.id, userId: req.user.id, refId: m.id, note: `${from.name} → ${to.name} (${ref})`, field: `items.${i}.cut.rollId` });
+        continue;
+      }
+      // fabric by length: any rolls that have it (whole rolls move as they are, a part becomes a new roll there)
+      if (isRoll(product) && !Array.isArray(x.rollIds)) {
+        const rollsHere = (await poolRolls(conn, bid, [product.id], from.id)).get(product.id) || [];
+        const got = takeFrom(rollsHere, toMeters(x.qty, x.lengthUnit === "yard" ? "yard" : "meter"));
+        if (!got) throw new HttpError(409, "fabricTooShort", null, { product: productName(product), available: toYards(poolLength(rollsHere)) });
+        if (!(got.meters > 0)) throw badRequest({ [`items.${i}.qty`]: "invalidAmount" });
+        const common = { businessId: bid, userId: req.user.id, product, refType: "transfer", reason: "transfer", reference: optText(b.reference, 80) || ref, transferRef: ref, note: optText(b.notes, 255), devices: true };
+        const out = await moveStock(conn, { ...common, qtyChange: -got.meters, type: "transfer_out", locationId: from.id });
+        const into = await moveStock(conn, { ...common, qtyChange: got.meters, type: "transfer_in", locationId: to.id });
+        const note = `${from.name} → ${to.name} (${ref})`;
+        for (const c of got.cuts) {
+          if (!c.whole) { await cutOffPiece(conn, { businessId: bid, product, rollId: c.rollId, meters: c.meters, fromId: from.id, toId: to.id, userId: req.user.id, refId: out.id, note, field: `items.${i}.qty` }); continue; }
+          await conn.query("UPDATE fabric_rolls SET location_id = ? WHERE id = ?", [to.id, c.rollId]);
+          await rollEvent(conn, c.rollId, { event: "transferred", remaining: c.meters, refType: "transfer", refId: into.id, locationId: to.id, note, userId: req.user.id });
+        }
         continue;
       }
       if (isRoll(product)) {

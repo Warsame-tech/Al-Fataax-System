@@ -97,15 +97,12 @@ const metersOf = (yd, lockedCost) => {
 
 /*
  * Fabric shops: a short product form, one list without section titles — name, category, brand, colour, width, supplier,
- * unit, prices and the stock alert. Everything else waits behind "More details" (it opens by itself when one of those
- * fields needs correcting). Sold from rolls: prices and lengths in yards.
+ * unit, prices and the stock alert. The other fabric fields are not asked for; what older products have in them is kept.
+ * Sold from rolls: prices and lengths in yards.
  */
-const FABRIC_MORE = ["sku", "formula", "gsm", "rollRate", "minCut", "remnantLength", "minPrice", "priceEdit"];
-function FabricFields({ f, setF, set, yd, setYd, err, cat, L, suppliers, units, colorOptions, rollLocked, chooseUnit, costView, costEdit, usedBy }) {
+function FabricFields({ f, setF, set, yd, setYd, err, cat, L, suppliers, units, colorOptions, rollLocked, chooseUnit, costView, costEdit }) {
   const { t } = useLanguage();
   const m = useMoney();
-  const [open, setOpen] = useState(false);
-  const more = open || FABRIC_MORE.some((k) => err[k]);
   const roll = f.tracking === "roll";
   const num = (label, key, ydKey, error) => (
     <Field label={label} error={error}>
@@ -145,37 +142,6 @@ function FabricFields({ f, setF, set, yd, setYd, err, cat, L, suppliers, units, 
       {num(roll ? t("ui.fabric.pricePerYard") : L("sellingPrice"), "sellingPrice", "priceYard", err.sellingPrice || err.yardPrice)}
       {num(t(roll ? "ui.fabric.wholesalePerYard" : "ui.products.wholesalePrice"), "wholesalePrice", "wholesaleYard", err.wholesalePrice || err.wholesaleYardPrice)}
       {num(`${L("lowStockAlert")}${roll ? " (yd)" : ""}`, "minStock", "minStockYd", err.minStock)}
-      <div className="ff ff--full fabric-more">
-        <button type="button" className="link-btn" aria-expanded={more} onClick={() => setOpen(!more)}><Icon name={more ? "minus" : "plus"} /> {t(more ? "ui.fabric.lessDetails" : "ui.fabric.moreDetails")}</button>
-      </div>
-      {more && (
-        <>
-          <Field label={t("ui.products.sku")} error={err.sku} hint={err.sku === "duplicate" && usedBy ? fill(t("ui.products.skuUsedBy"), { name: usedBy }) : undefined}>
-            <input className="input" value={f.sku} onChange={set("sku")} placeholder={t("ui.products.sku")} />
-          </Field>
-          {plain(L("formula"), "formula")}
-          {plain(L("modelNumber"), "modelNumber")}
-          {plain(L("genericName"), "genericName", { placeholder: t("ui.products.compositionPh") })}
-          {plain(t("ui.fabric.shadeCode"), "shadeCode", { maxLength: 40 })}
-          {plain(t("ui.fabric.gsm"), "gsm", { type: "number", min: "0", step: "any", placeholder: "g/m²" })}
-          {roll && num(t("ui.fabric.rollPerYard"), "rollRate", "rollYard", err.rollRate)}
-          {roll && num(t("ui.fabric.minCutYd"), "minCut", "minCutYd", err.minCut)}
-          {roll && num(t("ui.fabric.remnantYd"), "remnantLength", "remnantYd", err.remnantLength)}
-          {num(`${t("ui.products.minPrice")}${roll ? " / yd" : ""}`, "minPrice", "minPriceYd", err.minPrice)}
-          <Field label={t("ui.pricing.priceEdit")} error={err.priceEdit}>
-            <select className="input" value={f.priceEdit || "permission"} onChange={set("priceEdit")}>
-              {PRICE_EDIT.map((x) => <option key={x} value={x}>{t(`ui.pricing.priceEditOptions.${x}`)}</option>)}
-            </select>
-          </Field>
-          <Field label={t("ui.products.productStatus")}>
-            <select className="input" value={f.isActive ? "active" : "archived"} onChange={(e) => setF((x) => ({ ...x, isActive: e.target.value === "active" }))}>
-              <option value="active">{t("ui.products.statusValues.active")}</option>
-              <option value="archived">{t("ui.products.statusValues.archived")}</option>
-            </select>
-          </Field>
-          <Field label={t("ui.common.description")} full><textarea className="input" rows={2} value={f.description} onChange={set("description")} placeholder={t("ui.common.description")} /></Field>
-        </>
-      )}
     </>
   );
 }
@@ -566,7 +532,9 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
     const fd = new FormData();
     // clothing: attributes the category does not use are not kept (e.g. a bag has no size)
     const unused = (k) => (profile.fashion && ["size", "shade", "formula", "packSize"].includes(k) && !variantFields.includes(k)) || (!profile.itemKinds && ["itemKind", "station"].includes(k));
-    const values = jCost !== null ? { ...f, costPrice: jCost } : fabricRoll ? { ...f, ...metersOf(yd, rollLocked ? f.costPrice : null) } : f;
+    const values = jCost !== null ? { ...f, costPrice: jCost } : fabricRoll ? { ...f, ...metersOf(yd, rollLocked ? f.costPrice : null) } : { ...f };
+    // fabric: the minimum price has no field here, so one kept from before never stops a lower price from being saved
+    if (profile.fabric && Number(values.minPrice) > Math.min(Number(values.sellingPrice), values.wholesalePrice === "" || values.wholesalePrice === null ? Infinity : Number(values.wholesalePrice))) values.minPrice = "";
     Object.keys(EMPTY).forEach((k) => fd.append(k, unused(k) || values[k] === null || values[k] === undefined ? "" : String(values[k])));
     if (profile.extraBarcodes) fd.append("barcodes", JSON.stringify(barcodes.filter((b) => String(b.barcode).trim())));
     if (profile.electronics) fd.append("specs", JSON.stringify(Object.fromEntries(Object.entries(specs).filter(([k, v]) => specFields.includes(k) && String(v).trim()))));
@@ -632,7 +600,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
 
         {profile.fabric ? (
           <FabricFields f={f} setF={setF} set={set} yd={yd} setYd={setYd} err={err} cat={cat} L={L} suppliers={suppliers.data?.suppliers || []} units={units}
-            colorOptions={colorOptions} rollLocked={rollLocked} chooseUnit={chooseUnit} costView={costView} costEdit={costEdit} usedBy={usedBy} />
+            colorOptions={colorOptions} rollLocked={rollLocked} chooseUnit={chooseUnit} costView={costView} costEdit={costEdit} />
         ) : (<>
         <Field label={t("ui.common.name")} error={err.name}><input className="input" value={f.name} onChange={set("name")} placeholder={t("ui.products.namePh")} /></Field>
         <Field label={t("ui.products.sku")} error={err.sku} hint={err.sku === "duplicate" && usedBy ? fill(t("ui.products.skuUsedBy"), { name: usedBy }) : undefined}>
@@ -868,9 +836,9 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
 
         <datalist id="brand-options">{(options.data?.brands || []).map((b) => <option key={b.id} value={b.name} />)}</datalist>
         <datalist id="category-options">{(options.data?.categories || []).map((c) => <option key={c.id} value={c.name} />)}</datalist>
-        {/* opening stock: one quantity box (serial / IMEI products then ask for each number, fabric rolls for each roll) */}
+        {/* opening stock: one quantity box (serial / IMEI products then ask for each number; fabric: number of rolls × yards in each) */}
         {canOpen && !noStock && (rollOpening ? (
-          <div className="ff ff--full"><span className="ff__label">{t("ui.products.openingTitle")}</span><RollEntry simple value={op.rolls} onChange={(rolls) => setOp((x) => ({ ...x, rolls }))} errors={err} /></div>
+          <div className="ff ff--full"><span className="ff__label">{t("ui.products.openingTitle")}</span><RollEntry single value={op.rolls} onChange={(rolls) => setOp((x) => ({ ...x, rolls }))} errors={err} /></div>
         ) : (<>
           <Field label={t("ui.products.openingTitle")} error={err.openingQty}>
             <input className="input" type="number" min="0" max={f.uniqueItem ? 1 : undefined} step={serialTracked || f.uniqueItem ? 1 : "any"} inputMode="decimal" value={op.qty} onChange={setOpQty} placeholder={t("ui.products.openingPh")} />
@@ -879,7 +847,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             <div className="ff--full"><DeviceEntry tracking={f.tracking} qty={Number(op.qty)} value={op.devices} onChange={(devices) => setOp((x) => ({ ...x, devices }))} errors={err} /></div>
           )}
         </>))}
-        <FormError error={err.barcode || err.sku || Object.keys(err).some((k) => k.startsWith("barcodes.")) ? null : sub.formError} />
+        <FormError error={err.barcode || (err.sku && !profile.fabric) || Object.keys(err).some((k) => k.startsWith("barcodes.")) ? null : sub.formError} />
         <div className="form-actions ff--full sheet-actions">
           <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button>
           <button type="submit" className="btn btn--primary" disabled={sub.busy || Boolean(owner)}>{t(sub.busy ? "ui.common.saving" : "ui.common.save")}</button>

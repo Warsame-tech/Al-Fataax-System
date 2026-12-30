@@ -31,7 +31,8 @@ export const yardText = (m) => `${Math.round((Number(m) / Number(YARD)) * 1000) 
  * millimeter of what is there, it means "all of it": the exact length is used, so no invisible rest stays on the roll
  * and the last cut is never refused.
  */
-export const snapLength = (meters, whole) => (whole > 0 && Math.abs(Number(meters) - Number(whole)) <= 0.00051 ? q4(whole) : meters);
+const SAME = 0.00051;
+export const snapLength = (meters, whole) => (whole > 0 && Math.abs(Number(meters) - Number(whole)) <= SAME ? q4(whole) : meters);
 export const freeLength = (r) => q4(Number(r.remaining) - Number(r.reserved || 0));
 
 /* next automatic roll ID: the highest number used with this prefix + 1 (never repeats, even after removals) */
@@ -105,23 +106,69 @@ export async function addRolls(conn, { businessId, product, locationId, rolls, p
 export async function lockRoll(conn, { businessId, product, rollId, locationId = null, statuses = ["available"], field = "rollId" }) {
   const [[r]] = await conn.query("SELECT * FROM fabric_rolls WHERE id = ? AND business_id = ? FOR UPDATE", [Number(rollId) || 0, businessId]);
   if (!r || (product && r.product_id !== product.id)) throw badRequest({ [field]: "rollNotFound" });
-  if (!statuses.includes(r.status)) throw conflict("rollUnavailable", { roll: r.roll_code, status: r.status });
-  if (locationId && r.location_id !== locationId) throw conflict("rollElsewhere", { roll: r.roll_code });
+  if (!statuses.includes(r.status)) throw conflict("rollUnavailable", { status: r.status });
+  if (locationId && r.location_id !== locationId) throw conflict("rollElsewhere");
   return r;
 }
 
+/*
+ * Selling and moving fabric by length only: nobody chooses a roll. poolRolls lists what can be cut from each product's rolls
+ * at a location (available, less what is held for orders); takeFrom cuts a length from that pool.
+ */
+export async function poolRolls(db, businessId, productIds, locationId, { lock = true } = {}) {
+  const pools = new Map();
+  const ids = [...new Set(productIds)];
+  if (!ids.length || !locationId) return pools;
+  const [rows] = await db.query(
+    `SELECT id, product_id, remaining, reserved, cost_per_meter FROM fabric_rolls
+      WHERE business_id = ? AND product_id IN (?) AND location_id = ? AND status = 'available' AND remaining > reserved ORDER BY id${lock ? " FOR UPDATE" : ""}`, [businessId, ids, locationId]);
+  for (const r of rows) {
+    if (!pools.has(r.product_id)) pools.set(r.product_id, []);
+    pools.get(r.product_id).push({ rollId: r.id, free: freeLength(r), remaining: q4(r.remaining), cost: r.cost_per_meter === null ? null : Number(r.cost_per_meter) });
+  }
+  return pools;
+}
+/**
+ * Which rolls a length comes from: the shortest roll it fits on (opened rolls are used up first); when no roll is long
+ * enough, the longest ones and the rest from another. The pool goes down by what is taken, so a second line of the same
+ * fabric sees what the first one left. null = there is not that much. → { cuts: [{ rollId, meters, cost, whole }], meters }
+ */
+export function takeFrom(pool, meters) {
+  if (Number(meters) > poolLength(pool) + SAME) return null;
+  const cuts = [];
+  let need = q4(meters);
+  while (need > 0) {
+    const open = pool.filter((r) => r.free > 0);
+    if (!open.length) break;   // less than half a millimeter over: that was all of it
+    const fits = open.filter((r) => r.free >= need - SAME);
+    const r = fits.length ? fits.reduce((a, b) => (b.free < a.free ? b : a)) : open.reduce((a, b) => (b.free > a.free ? b : a));
+    const take = fits.length ? snapLength(need, r.free) : r.free;
+    cuts.push({ rollId: r.rollId, meters: take, cost: r.cost, whole: take === r.remaining });
+    r.free = q4(r.free - take);
+    r.remaining = q4(r.remaining - take);
+    need = fits.length ? 0 : q4(need - take);
+  }
+  return { cuts, meters: q4(cuts.reduce((s, c) => s + c.meters, 0)) };
+}
+export const poolLength = (pool) => q4((pool || []).reduce((s, r) => s + r.free, 0));
+/** The cuts of a sale / invoice line. One line may be cut from several rolls: its cost is then their average (already on the line). */
+export async function cutLine(conn, { line, ...ctx }) {
+  if (!line.cuts) return cutFromRoll(conn, { ...ctx, rollId: line.rollId, meters: line.qty });
+  for (const c of line.cuts) await cutFromRoll(conn, { ...ctx, rollId: c.rollId, meters: c.meters, keepCost: true });
+}
+
 /** Cut a length (meters) from a roll for a sale / invoice line. A length beyond what is left is refused. */
-export async function cutFromRoll(conn, { businessId, product, rollId, meters, locationId, refType, refId, itemId, userId, field }) {
+export async function cutFromRoll(conn, { businessId, product, rollId, meters, locationId, refType, refId, itemId, userId, field, keepCost = false }) {
   const r = await lockRoll(conn, { businessId, product, rollId, locationId, field });
   const left = units(r.remaining) - units(meters);
   // length held for an order (reserved) is not sold to anyone else
-  if (left < units(r.reserved || 0)) throw new HttpError(409, "rollTooShort", null, { roll: r.roll_code, available: toNumber(units(r.remaining) - units(r.reserved || 0)) });
+  if (left < units(r.reserved || 0)) throw new HttpError(409, "rollTooShort", null, { available: toYards(freeLength(r)) });
   const remaining = toNumber(left);
   await conn.query("UPDATE fabric_rolls SET remaining = ?, status = ? WHERE id = ?", [remaining, remaining === 0 ? "finished" : "available", r.id]);
   await event(conn, r.id, { event: "sold", change: -meters, remaining, refType, refId, itemId, locationId, userId });
   // the line's cost is what this roll cost per meter (rolls bought at different prices give different profits)
   const table = { sale: "sale_items", invoice: "invoice_items" }[refType];
-  if (table && itemId && r.cost_per_meter !== null) await conn.query(`UPDATE ${table} SET unit_cost = ? WHERE id = ?`, [r.cost_per_meter, itemId]);
+  if (!keepCost && table && itemId && r.cost_per_meter !== null) await conn.query(`UPDATE ${table} SET unit_cost = ? WHERE id = ?`, [r.cost_per_meter, itemId]);
   return r;
 }
 
@@ -132,7 +179,7 @@ export async function cutFromRoll(conn, { businessId, product, rollId, meters, l
 export async function cutOffPiece(conn, { businessId, product, rollId, meters, fromId, toId, userId, refId, note, field }) {
   const r = await lockRoll(conn, { businessId, product, rollId, locationId: fromId, field });
   const left = units(r.remaining) - units(meters);
-  if (units(meters) <= 0n || left < units(r.reserved || 0)) throw new HttpError(409, "rollTooShort", null, { roll: r.roll_code, available: toNumber(units(r.remaining) - units(r.reserved || 0)) });
+  if (units(meters) <= 0n || left < units(r.reserved || 0)) throw new HttpError(409, "rollTooShort", null, { available: toYards(freeLength(r)) });
   const remaining = toNumber(left);
   await conn.query("UPDATE fabric_rolls SET remaining = ?, status = ? WHERE id = ?", [remaining, remaining === 0 ? "finished" : "available", r.id]);
   await event(conn, r.id, { event: "cut_off", change: -meters, remaining, refType: "transfer", refId, locationId: fromId, userId, note });
@@ -141,7 +188,7 @@ export async function cutOffPiece(conn, { businessId, product, rollId, meters, f
     `INSERT INTO fabric_rolls (business_id, product_id, roll_code, supplier_id, purchase_id, declared_length, verified_length, remaining, cost_per_meter, dye_lot, parent_roll_id, location_id, status, source)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', 'cut')`,
     [businessId, r.product_id, code, r.supplier_id, r.purchase_id, meters, meters, meters, r.cost_per_meter, r.dye_lot, r.id, toId]);
-  await event(conn, x.insertId, { event: "received", change: meters, remaining: meters, refType: "transfer", refId, locationId: toId, userId, note: `cut from ${r.roll_code}${note ? ` · ${note}` : ""}`.slice(0, 255) });
+  await event(conn, x.insertId, { event: "received", change: meters, remaining: meters, refType: "transfer", refId, locationId: toId, userId, note: note ? note.slice(0, 255) : null });
   return { id: x.insertId, code };
 }
 
@@ -196,7 +243,7 @@ async function returnPiece(conn, { businessId, cut, meters, refType, refId, loca
     `INSERT INTO fabric_rolls (business_id, product_id, roll_code, declared_length, verified_length, remaining, cost_per_meter, dye_lot, parent_roll_id, location_id, status, source)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_inspection', 'return')`,
     [businessId, cut.product_id, code, meters, meters, meters, cut.cost_per_meter, cut.dye_lot || null, cut.roll_id, locationId]);
-  await event(conn, x.insertId, { event: "returned", change: meters, remaining: meters, refType, refId, itemId: cut.item_id, locationId, userId, note: `${note || ""} (cut from ${cut.roll_code})`.trim() });
+  await event(conn, x.insertId, { event: "returned", change: meters, remaining: meters, refType, refId, itemId: cut.item_id, locationId, userId, note: note || null });
   return x.insertId;
 }
 
@@ -209,18 +256,33 @@ export async function returnLength(conn, { businessId, refType, refId, itemId, m
     `SELECT e.roll_id, e.item_id, e.length_change, r.product_id, r.roll_code, r.cost_per_meter, r.dye_lot FROM roll_events e JOIN fabric_rolls r ON r.id = e.roll_id
       WHERE r.business_id = ? AND e.ref_type = ? AND e.ref_id = ? AND e.item_id = ? AND e.event = 'sold' ORDER BY e.id`, [businessId, refType, refId, itemId]);
   if (!cuts.length) throw badRequest({ itemId: "rollNotFound" });
-  const c = cuts[0];
-  const left = q4(Math.abs(Number(c.length_change)) - await returnedFrom(conn, businessId, refType, refId, c.roll_id, c.item_id));
+  // a line cut from several rolls: what comes back is put back piece by piece, the last cut first
+  for (const c of cuts) c.left = q4(Math.abs(Number(c.length_change)) - await returnedFrom(conn, businessId, refType, refId, c.roll_id, c.item_id));
+  const left = q4(cuts.reduce((s, c) => s + Math.max(0, c.left), 0));
   meters = snapLength(meters, left);
-  if (meters > left + 0.00005) throw new HttpError(409, "returnTooLong", null, { available: left });
-  return { pieceId: await returnPiece(conn, { businessId, cut: c, meters, refType, refId, locationId, userId, note }), meters };
+  if (meters > left + 0.00005) throw new HttpError(409, "returnTooLong", null, { available: toYards(left) });
+  let need = q4(meters);
+  let pieceId = null;
+  for (const c of cuts.reverse()) {
+    const part = q4(Math.min(need, c.left));
+    if (part <= 0) continue;
+    pieceId = await returnPiece(conn, { businessId, cut: c, meters: part, refType, refId, locationId, userId, note });
+    need = q4(need - part);
+  }
+  return { pieceId, meters };
 }
 
-/** Selling: the chosen roll of each line (locked) is put on the line as it.roll (whole-roll price and length). */
-export async function attachRolls(conn, businessId, items) {
+/**
+ * Selling: each fabric line gets the rolls it can be cut from (it.pool, shared by the lines of one product). A line that
+ * names a roll (rollId: carts saved before, the API) keeps being cut from that roll (it.roll). lock: false = only looking.
+ */
+export async function attachRolls(conn, businessId, items, { products, locationId, lock = true }) {
+  const free = items.filter((it) => !it.rollId && isRoll(products.get(it.productId)));
+  const pools = await poolRolls(conn, businessId, free.map((it) => it.productId), locationId, { lock });
+  for (const it of free) it.pool = pools.get(it.productId) || [];
   for (const it of items) {
     if (!it.rollId) continue;
-    const [[r]] = await conn.query("SELECT * FROM fabric_rolls WHERE id = ? AND business_id = ? FOR UPDATE", [Number(it.rollId) || 0, businessId]);
+    const [[r]] = await conn.query(`SELECT * FROM fabric_rolls WHERE id = ? AND business_id = ?${lock ? " FOR UPDATE" : ""}`, [Number(it.rollId) || 0, businessId]);
     it.roll = r || null;
   }
 }

@@ -12,7 +12,7 @@ import { useDraft, DraftBar } from "../Drafts.jsx";
 import { useProfile } from "../profile.js";
 import { BatchFields } from "./Stock.jsx";
 import { DeviceEntry, DevicePicker, deviceText } from "../Devices.jsx";
-import { isRoll, yd, yardText, RollEntry, RollPicker, rollsPayload, rollsDeclared } from "../Fabric.jsx";
+import { isRoll, yd, yardText, RollEntry, rollsPayload, rollsDeclared } from "../Fabric.jsx";
 
 const tracked = (i) => ["serial", "imei", "serial_imei"].includes(i?.tracking);
 
@@ -126,9 +126,9 @@ function PurchaseDetail({ id, onClose }) {
                 <td>{i.name}
                   {(i.batchNo || i.expiryDate) && <small className="cell-sub">{[i.batchNo, i.expiryDate].filter(Boolean).join(" · ")}</small>}
                   {i.devices.length > 0 && <ul className="pos2__devices">{i.devices.map((x) => <li key={x.id}>{x.label} · {t(`ui.devices.status.${x.status}`)}</li>)}</ul>}
-                  {i.rolls?.length > 0 && <ul className="pos2__devices">{i.rolls.map((x) => <li key={x.id}>{x.code} · {fill(t("ui.fabric.rollLine"), { declared: qty(yd(x.declared)), verified: qty(yd(x.verified)), remaining: qty(yd(x.remaining)) })} · {t(`ui.fabric.status.${x.status}`)}</li>)}</ul>}
+                  {i.rolls?.length > 0 && <ul className="pos2__devices">{rollGroups(i.rolls).map((x) => <li key={x.key}>{fill(t("ui.fabric.rollLine"), { n: x.n, length: qty(yd(x.verified)), remaining: qty(yd(x.remaining)) })} · {t(`ui.fabric.status.${x.status}`)}</li>)}</ul>}
                 </td>
-                <td className="num">{qty(i.qty)} {i.unit || unitLabel(i.baseUnit)}{i.unit && <small className="cell-sub">= {qty(i.baseQty)} {unitLabel(i.baseUnit)}</small>}</td>
+                <td className="num">{qty(i.qty)} {i.unit || unitLabel(i.baseUnit)}{i.unit && !isRoll(i) && <small className="cell-sub">= {qty(i.baseQty)} {unitLabel(i.baseUnit)}</small>}</td>
                 {showQty && <><td className="num">{qty(i.received)}</td><td className={"num" + (i.outstanding > 0 ? " is-neg" : "")}>{qty(i.outstanding)}</td><td className="num">{i.damaged ? qty(i.damaged) : "—"}</td><td className="num">{i.returned ? qty(i.returned) : "—"}</td></>}
                 <td className="num"><Money value={i.unitCost} /></td><td className="num"><Money value={i.total} /></td>
               </tr>
@@ -230,6 +230,19 @@ function ReceiveModal({ purchase, items, onClose, onDone }) {
   );
 }
 
+/* fabric: rolls of this purchase that can still go back, the fullest first */
+const goingBack = (i) => (i.rolls || []).filter((x) => ["available", "pending_inspection"].includes(x.status) && x.remaining > 0).sort((a, b) => b.remaining - a.remaining);
+/* rolls of the same length and status on one line: "3 rolls × 50 yd · 120 yd left" */
+const rollGroups = (rolls) => {
+  const by = new Map();
+  for (const r of rolls) {
+    const key = `${r.verified}|${r.status}`;
+    const g = by.get(key) || { key, n: 0, verified: r.verified, remaining: 0, status: r.status };
+    g.n += 1; g.remaining += r.remaining; by.set(key, g);
+  }
+  return [...by.values()];
+};
+
 /* Supplier return of received goods: quantities per line; serial / IMEI products return the exact devices. */
 function ReturnModal({ purchase, items, onClose, onDone }) {
   const { t } = useLanguage();
@@ -253,12 +266,17 @@ function ReturnModal({ purchase, items, onClose, onDone }) {
             return (
               <li key={i.id}>
                 <strong>{i.name}</strong>
-                <span>{fill(t("ui.purchases.canReturn"), { n: qty(i.received - i.returned) })}</span>
+                <span>{fill(t("ui.purchases.canReturn"), { n: isRoll(i) ? yardText(goingBack(i).reduce((s, x) => s + x.remaining, 0)) : qty(i.received - i.returned) })}</span>
                 {isRoll(i) ? (
-                  <div>
-                    <button type="button" className="btn btn--outline btn--sm" onClick={() => setPicking(k)}><Icon name="roll" /><span>{fill(t("ui.fabric.rollsChosen"), { n: lines[k].rollIds.length })}</span></button>
-                    {lines[k].rolls.length > 0 && <ul className="pos2__devices">{lines[k].rolls.map((x) => <li key={x.id}>{x.code} · {yardText(x.remaining)}</li>)}</ul>}
-                  </div>
+                  <label className="stock-lines__qty">
+                    <input className="input" type="number" min="0" step="1" max={goingBack(i).length} value={lines[k].count ?? ""} placeholder="0" aria-label={t("ui.fabric.count")}
+                      onChange={(e) => {
+                        const n = e.target.value === "" ? "" : Math.min(goingBack(i).length, Math.max(0, Math.floor(Number(e.target.value) || 0)));
+                        const rolls = goingBack(i).slice(0, Number(n) || 0);
+                        set(k, { count: n, rollIds: rolls.map((x) => x.id), rolls });
+                      }} />
+                    <span>{fill(t("ui.fabric.ofRolls"), { n: goingBack(i).length })}{lines[k].rolls.length > 0 && <> · {yardText(lines[k].rolls.reduce((s, x) => s + x.remaining, 0))}</>}</span>
+                  </label>
                 ) : isTracked ? (
                   <div>
                     <button type="button" className="btn btn--outline btn--sm" onClick={() => setPicking(k)}><Icon name="smartphone" /><span>{fill(t("ui.devices.count"), { n: lines[k].deviceIds.length })}</span></button>
@@ -266,10 +284,6 @@ function ReturnModal({ purchase, items, onClose, onDone }) {
                   </div>
                 ) : (
                   <input className="input input--sm" type="number" min="0" step="any" max={i.received - i.returned} value={lines[k].qty} onChange={(e) => set(k, { qty: e.target.value })} placeholder="0" aria-label={t("ui.common.qty")} />
-                )}
-                {picking === k && isRoll(i) && (
-                  <RollPicker product={{ id: i.productId, name: i.name }} multi value={lines[k].rollIds} list={i.rolls.filter((x) => ["available", "pending_inspection"].includes(x.status))}
-                    onClose={() => setPicking(null)} onDone={(ids, rolls) => { set(k, { rollIds: ids, rolls }); setPicking(null); }} />
                 )}
                 {picking === k && !isRoll(i) && (
                   <DevicePicker product={{ id: i.productId, name: i.name }} max={i.received - i.returned} value={lines[k].deviceIds}

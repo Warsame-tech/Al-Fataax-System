@@ -716,42 +716,44 @@ const forProduct = (f) => (f.product ? ` AND p.id = ${Number(f.product)}` : "");
 add("roll_stock", "summary", "rolls", "stock.view", ["productOpt", "branch"], async (req, f) => {
   const costs = can(req.user, "costs.view");
   const [rows] = await pool.query(
-    `SELECT r.roll_code, ${ROLL_NAME} product, r.verified_length, r.remaining, r.cost_per_meter, r.status, l.branch_id,
+    `SELECT ${ROLL_NAME} product, r.verified_length, r.remaining, r.cost_per_meter, r.status, l.branch_id,
             (SELECT COALESCE(SUM(-e.length_change), 0) FROM roll_events e WHERE e.roll_id = r.id AND e.event = 'sold')
           - (SELECT COALESCE(SUM(e.length_change), 0) FROM fabric_rolls c JOIN roll_events e ON e.roll_id = c.id AND e.event = 'returned' WHERE c.parent_roll_id = r.id AND c.source = 'return') sold
        FROM fabric_rolls r JOIN products p ON p.id = r.product_id LEFT JOIN stock_locations l ON l.id = r.location_id
       WHERE r.business_id = ? AND r.status IN ('available', 'pending_inspection', 'finished')${rollPlace(req, f)}${forProduct(f)}
       ORDER BY (r.status = 'finished'), product, r.id`, [req.business.id]);
-  const shaped = rows.map((r) => ({ roll: r.roll_code, product: r.product, branch: branchName(req, r.branch_id), start: toYards(num(r.verified_length)), sold: toYards(num(r.sold)), left: toYards(num(r.remaining)),
+  const shaped = rows.map((r) => ({ product: r.product, branch: branchName(req, r.branch_id), start: toYards(num(r.verified_length)), sold: toYards(num(r.sold)), left: toYards(num(r.remaining)),
     ...(costs ? { value: r2(num(r.remaining) * num(r.cost_per_meter)) } : {}), status: r.status }));
   const here = shaped.filter((x) => x.status !== "finished");
   return { stats: [{ key: "rolls", value: here.length, type: "int" }, { key: "yardsLeft", value: yards(here, "left"), type: "qty" }, ...(costs ? [{ key: "stockValue", value: sumBy(here, "value"), type: "money" }] : [])],
-    sections: [{ columns: [col("roll"), col("product"), col("branch"), col("start", "qty"), col("sold", "qty"), col("left", "qty"), ...(costs ? [col("value", "money")] : []), col("status")], rows: shaped,
+    sections: [{ columns: [col("product"), col("branch"), col("start", "qty"), col("sold", "qty"), col("left", "qty"), ...(costs ? [col("value", "money")] : []), col("status")], rows: shaped,
       totals: { start: yards(shaped, "start"), sold: yards(shaped, "sold"), left: yards(shaped, "left"), ...(costs ? { value: sumBy(shaped, "value") } : {}) } }] };
 });
+/* a line cut from several rolls is one sale: it is read once, through its first cut */
+const FIRST_CUT = "(SELECT MIN(z.id) FROM roll_events z WHERE z.ref_type = e.ref_type AND z.ref_id = e.ref_id AND z.item_id = e.item_id AND z.event = 'sold')";
 add("roll_sales", "summary", "rolls", "sales.view", [...RANGE, "productOpt", "branch"], async (req, f) => {
   const costs = can(req.user, "costs.view");
   const [rows] = await pool.query(
     `SELECT * FROM (
        SELECT s.sold_at at, s.receipt_no ref, 'sale' type, COALESCE(c.name, s.walkin_name, '') customer, s.branch_id, u.full_name user, e.roll_id, si.product_id, si.qty, si.line_total, si.qty * COALESCE(si.unit_cost, 0) cost
          FROM roll_events e JOIN sale_items si ON si.id = e.item_id JOIN sales s ON s.id = si.sale_id LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN users u ON u.id = e.user_id
-        WHERE e.event = 'sold' AND e.ref_type = 'sale' AND s.business_id = ? AND s.status <> 'cancelled'${between("s.sold_at")}${bsql(f, "s")}
+        WHERE e.id = ${FIRST_CUT} AND e.event = 'sold' AND e.ref_type = 'sale' AND s.business_id = ? AND s.status <> 'cancelled'${between("s.sold_at")}${bsql(f, "s")}
        UNION ALL SELECT i.issue_date, i.invoice_no, 'invoice', COALESCE(c.name, ''), i.branch_id, u.full_name, e.roll_id, ii.product_id, ii.qty, ii.line_total, ii.qty * COALESCE(ii.unit_cost, 0)
          FROM roll_events e JOIN invoice_items ii ON ii.id = e.item_id JOIN invoices i ON i.id = ii.invoice_id LEFT JOIN customers c ON c.id = i.customer_id LEFT JOIN users u ON u.id = e.user_id
-        WHERE e.event = 'sold' AND e.ref_type = 'invoice' AND i.business_id = ? AND i.status NOT IN ('draft','cancelled')${between("i.issue_date")}${bsql(f, "i")}
-     ) x JOIN (SELECT r.id rid, r.roll_code, ${ROLL_NAME} product, p.id FROM fabric_rolls r JOIN products p ON p.id = r.product_id WHERE r.business_id = ?) p ON p.rid = x.roll_id
+        WHERE e.id = ${FIRST_CUT} AND e.event = 'sold' AND e.ref_type = 'invoice' AND i.business_id = ? AND i.status NOT IN ('draft','cancelled')${between("i.issue_date")}${bsql(f, "i")}
+     ) x JOIN (SELECT r.id rid, ${ROLL_NAME} product, p.id FROM fabric_rolls r JOIN products p ON p.id = r.product_id WHERE r.business_id = ?) p ON p.rid = x.roll_id
       WHERE 1 = 1${forProduct(f)} ORDER BY x.at`, [req.business.id, f.from, f.to, req.business.id, f.from, f.to, req.business.id]);
-  const shaped = rows.map((r) => ({ date: day(r.at), reference: r.ref, roll: r.roll_code, product: r.product, branch: branchName(req, r.branch_id), customer: r.customer || "—", yards: toYards(num(r.qty)), total: r2(r.line_total),
+  const shaped = rows.map((r) => ({ date: day(r.at), reference: r.ref, product: r.product, branch: branchName(req, r.branch_id), customer: r.customer || "—", yards: toYards(num(r.qty)), total: r2(r.line_total),
     ...(costs ? { profit: r2(num(r.line_total) - num(r.cost)) } : {}), by: r.user || "" }));
   return { period: { from: f.from, to: f.to }, stats: [{ key: "yardsSold", value: yards(shaped, "yards"), type: "qty" }, { key: "revenue", value: sumBy(shaped, "total"), type: "money" }, ...(costs ? [{ key: "profit", value: sumBy(shaped, "profit"), type: "money" }] : [])],
-    sections: [{ columns: [col("date", "date"), col("reference"), col("roll"), col("product"), col("branch"), col("customer"), col("yards", "qty"), col("total", "money"), ...(costs ? [col("profit", "money")] : []), col("by")], rows: shaped,
+    sections: [{ columns: [col("date", "date"), col("reference"), col("product"), col("branch"), col("customer"), col("yards", "qty"), col("total", "money"), ...(costs ? [col("profit", "money")] : []), col("by")], rows: shaped,
       totals: { yards: yards(shaped, "yards"), total: sumBy(shaped, "total"), ...(costs ? { profit: sumBy(shaped, "profit") } : {}) } }] };
 });
 /* a transfer writes two stock movements (out / in) with one reference: read them side by side, with the rolls moved */
 add("roll_transfers", "summary", "rolls", "stock.view", [...RANGE, "productOpt", "branch"], async (req, f) => {
   const [rows] = await pool.query(
     `SELECT i.id, i.created_at, i.transfer_ref, i.qty_change, ${ROLL_NAME} product, u.full_name user, lf.name from_name, lt.name to_name, lf.branch_id from_branch, lt.branch_id to_branch,
-            (SELECT GROUP_CONCAT(r.roll_code ORDER BY r.id SEPARATOR ', ') FROM roll_events e JOIN fabric_rolls r ON r.id = e.roll_id
+            (SELECT COUNT(DISTINCT r.id) FROM roll_events e JOIN fabric_rolls r ON r.id = e.roll_id
               WHERE e.ref_type = 'transfer' AND r.product_id = i.product_id AND r.business_id = i.business_id
                 AND ((e.event = 'transferred' AND e.ref_id = i.id) OR (e.event = 'cut_off' AND e.ref_id = o.id))) rolls
        FROM stock_movements i JOIN stock_movements o ON o.business_id = i.business_id AND o.transfer_ref = i.transfer_ref AND o.product_id = i.product_id AND o.type = 'transfer_out'
@@ -762,9 +764,9 @@ add("roll_transfers", "summary", "rolls", "stock.view", [...RANGE, "productOpt",
         AND ((1 = 1${rollPlace(req, f, "lt")}) OR (1 = 1${rollPlace(req, f, "lf")})) ORDER BY i.id`, [req.business.id, f.from, f.to]);
   // the branch, with the location when it has another name: "Branch A (Main shop)"
   const place = (branch, name) => { const b = branchName(req, branch); return !name || name === b ? b : !b ? name : `${b} (${name})`; };
-  const shaped = rows.map((r) => ({ date: day(r.created_at), reference: r.transfer_ref, product: r.product, rolls: r.rolls || "—", from: place(r.from_branch, r.from_name), to: place(r.to_branch, r.to_name), yards: toYards(num(r.qty_change)), by: r.user || "" }));
+  const shaped = rows.map((r) => ({ date: day(r.created_at), reference: r.transfer_ref, product: r.product, rolls: Number(r.rolls), from: place(r.from_branch, r.from_name), to: place(r.to_branch, r.to_name), yards: toYards(num(r.qty_change)), by: r.user || "" }));
   return { period: { from: f.from, to: f.to }, stats: [{ key: "transfers", value: new Set(shaped.map((x) => x.reference)).size, type: "int" }, { key: "yardsMoved", value: yards(shaped, "yards"), type: "qty" }],
-    sections: [{ columns: [col("date", "date"), col("reference"), col("product"), col("rolls"), col("from"), col("to"), col("yards", "qty"), col("by")], rows: shaped, totals: { yards: yards(shaped, "yards") } }] };
+    sections: [{ columns: [col("date", "date"), col("reference"), col("product"), col("rolls", "int"), col("from"), col("to"), col("yards", "qty"), col("by")], rows: shaped, totals: { yards: yards(shaped, "yards") } }] };
 });
 add("roll_branches", "summary", "rolls", "stock.view", ["productOpt"], async (req, f) => {
   const [rows] = await pool.query(

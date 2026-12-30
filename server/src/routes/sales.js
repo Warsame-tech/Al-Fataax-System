@@ -11,11 +11,12 @@ import { isTracked, sellDevices, returnSoldDevices, deviceLabel } from "../lib/d
 import { createWarranties, voidWarranties } from "../lib/warranties.js";
 import { defaultLocationId } from "../lib/stock.js";
 import { currentRates, weightPrice, unsellable } from "../lib/jewelry.js";
-import { isRoll, toMeters, YARD, attachRolls, cutFromRoll, returnCuts, cutsByItem, returnLength, snapLength, freeLength } from "../lib/rolls.js";
+import { isRoll, toMeters, toYards, YARD, attachRolls, takeFrom, poolLength, cutLine, returnCuts, cutsByItem, returnLength, snapLength, freeLength } from "../lib/rolls.js";
 import { viaRecipe, consumeForSale, restoreConsumption } from "../lib/food.js";
 import { activePromotions, applyPromotions, checkDiscount, readApproval } from "../lib/promotions.js";
 import { branchSql, branchLocation } from "../lib/branches.js";
 import { canChangePrice, priceTierOf, priceChanges } from "../lib/pricing.js";
+import { productName } from "../lib/productName.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -25,8 +26,8 @@ router.use(requireAuth);
  * A line may be sold in a pack of the product (unit: "Box", "Strip"… — lib/packaging.js): qty and unitPrice are then
  * per pack, stock is taken in base units (qty × units per pack) and the pack is kept on the line (sell).
  * A pack's price is its own price, or the base price × units per pack.
- * Fabric sold from rolls (price per meter): each line names its roll (rollId, it.roll from attachRolls) and is sold by the
- * meter, by the yard (exact: 1 yd = 0.9144 m) or as the whole roll (unit "roll": what is left on it).
+ * Fabric sold from rolls (price per meter): a line is a length in yards (exact: 1 yd = 0.9144 m) or meters, cut from whichever
+ * rolls have it (it.pool from attachRolls; line.cuts says how much from each). A line may still name one roll (rollId).
  * Food: a line from a food order carries it.menu (priced by the server: size + extras, routes/food.js); menu items and
  * extras use their recipe's ingredients when sold (lib/food.js), and a sold-out item can't be sold.
  */
@@ -75,10 +76,10 @@ export function priceLines(items, products, { user, userId = null, priceList = "
     let per = 1;
     let baseQty;
     if (roll) {
-      if (!it.rollId) { errors[`items.${i}.rollId`] = "rollRequired"; return; }
       if (it.roll && it.roll.product_id !== p.id) { errors[`items.${i}.rollId`] = "rollNotFound"; return; }
       if (unit && !["yard", "roll"].includes(unit)) { errors[`items.${i}.unit`] = "required"; return; }
       if (unit === "roll") {
+        if (!it.rollId) { errors[`items.${i}.unit`] = "required"; return; }
         per = it.roll ? num(it.roll.remaining) : 0;
         if (!(per > 0)) { errors[`items.${i}.rollId`] = "rollNotFound"; return; }
         if (qty !== 1) { errors[`items.${i}.qty`] = "wholeRoll"; return; }
@@ -90,8 +91,16 @@ export function priceLines(items, products, { user, userId = null, priceList = "
         baseQty = snapLength(baseQty, freeLength(it.roll) - (cut.get(it.roll.id) || 0));   // the last yards of a roll finish it exactly
         cut.set(it.roll.id, (cut.get(it.roll.id) || 0) + baseQty);
       }
-      // shortest length the shop cuts (a whole roll is always allowed)
-      if (unit !== "roll" && p.min_cut !== null && p.min_cut !== undefined && baseQty < num(p.min_cut) - 0.00005) { errors[`items.${i}.qty`] = "belowMinCut"; return; }
+      if (!it.rollId) {
+        const got = takeFrom(it.pool || [], baseQty);
+        if (!got) throw new HttpError(409, "fabricTooShort", null, { product: productName(p), available: toYards(poolLength(it.pool)) });
+        if (!(got.meters > 0)) { errors[`items.${i}.qty`] = "invalidAmount"; return; }
+        baseQty = got.meters;
+        it.cuts = got.cuts;
+        it.cutCost = Math.round((got.cuts.reduce((s, c) => s + c.meters * (c.cost ?? num(p.cost_price)), 0) / got.meters) * 10000) / 10000;
+      }
+      // shortest length the shop cuts, for a cut from a named roll (a whole roll is always allowed)
+      if (it.rollId && unit !== "roll" && p.min_cut !== null && p.min_cut !== undefined && baseQty < num(p.min_cut) - 0.00005) { errors[`items.${i}.qty`] = "belowMinCut"; return; }
     } else {
       per = unit ? unitsPer(p, unit) : 1;
       if (!per || (unit && !packOf(p, unit)?.sell)) { errors[`items.${i}.unit`] = "required"; return; }
@@ -111,7 +120,7 @@ export function priceLines(items, products, { user, userId = null, priceList = "
     // serial / IMEI products are sold as whole units, each one a chosen device
     if (isTracked(p) && (unit || !Number.isInteger(baseQty))) { errors[`items.${i}.qty`] = "wholeUnits"; return; }
     // never below the cost price (per base unit; fabric: the roll's own cost per meter) — for everyone, with or without approval
-    const cost = roll && it.roll?.cost_per_meter != null ? num(it.roll.cost_per_meter) : num(p.cost_price);
+    const cost = it.cuts ? it.cutCost : roll && it.roll?.cost_per_meter != null ? num(it.roll.cost_per_meter) : num(p.cost_price);
     // a price per yard compared with a cost per meter: each is rounded once, so equal amounts may differ by 0.0001
     const tol = roll ? 0.00011 : 0.00005;
     if (!kept && cost > 0 && unitPrice / per < cost - tol) { errors[`items.${i}.unitPrice`] = "belowCost"; return; }
@@ -122,8 +131,8 @@ export function priceLines(items, products, { user, userId = null, priceList = "
     const warrantyMonths = it.warrantyMonths === undefined || it.warrantyMonths === null || it.warrantyMonths === "" ? null : Number(it.warrantyMonths);
     if (warrantyMonths !== null && (!Number.isInteger(warrantyMonths) || warrantyMonths < 0 || warrantyMonths > 240)) { errors[`items.${i}.warrantyMonths`] = "invalidAmount"; return; }
     lines.push({
-      deviceIds: it.deviceIds, rollId: roll ? it.rollId : null, warrantyMonths, priceDetail: live ? { ...live.detail, unitPrice: unitPrice } : null,
-      product: p, qty: baseQty, unitPrice: unit ? (roll ? Math.round((unitPrice / per) * 10000) / 10000 : round2(unitPrice / per)) : unitPrice, unitCost: num(p.cost_price), lineTotal: round2(qty * unitPrice),
+      deviceIds: it.deviceIds, rollId: roll ? it.rollId || null : null, cuts: it.cuts, warrantyMonths, priceDetail: live ? { ...live.detail, unitPrice: unitPrice } : null,
+      product: p, qty: baseQty, unitPrice: unit ? (roll ? Math.round((unitPrice / per) * 10000) / 10000 : round2(unitPrice / per)) : unitPrice, unitCost: it.cuts ? it.cutCost : num(p.cost_price), lineTotal: round2(qty * unitPrice),
       sell: unit ? { unit, qty, price: unitPrice } : null,
       listPrice, priceChanged: unitPrice !== listPrice, belowMin, approvedBy
     });
@@ -233,7 +242,7 @@ export async function createSale(conn, ctx, body) {
 
   const products = await lockProducts(conn, businessId, items.map((i) => i.productId).filter(Boolean));
   const rates = [...products.values()].some((p) => p.pricing_mode === "weight") ? await currentRates(conn, businessId) : null;
-  await attachRolls(conn, businessId, items);
+  await attachRolls(conn, businessId, items, { products, locationId: ctx.branch?.locationId || await defaultLocationId(conn, businessId) });
   // the customer's price type picks retail or wholesale prices (walk-in: retail)
   const priceList = await priceTierOf(conn, businessId, customerId);
   const lines = priceLines(items, products, { user: role, userId, priceList, rates, priceApprover: readApproval(body.priceApprovalToken, businessId, "price") });
@@ -319,7 +328,7 @@ export async function createSale(conn, ctx, body) {
         l.priceChanged || l.belowMin ? l.listPrice : null, l.approvedBy || null]
     );
     const devices = await sellDevices(conn, { businessId, userId, product: l.product, line: l, index: i, locationId: loc, refType: "sale", refId: saleId, itemId: it.insertId, customerId });
-    if (isRoll(l.product)) await cutFromRoll(conn, { businessId, product: l.product, rollId: l.rollId, meters: l.qty, locationId: loc, refType: "sale", refId: saleId, itemId: it.insertId, userId, field: `items.${i}.rollId` });
+    if (isRoll(l.product)) await cutLine(conn, { businessId, product: l.product, line: l, locationId: loc, refType: "sale", refId: saleId, itemId: it.insertId, userId, field: `items.${i}.rollId` });
     if (!food) await moveStock(conn, { businessId, userId, product: l.product, qtyChange: -l.qty, type: "sale", refType: "sale", refId: saleId, locationId: loc, devices: true });
     await createWarranties(conn, { businessId, product: l.product, devices, qty: l.qty, months: l.warrantyMonths, customerId, refType: "sale", refId: saleId, userId, date: ctx.at || null });
     if (Number(l.product.unique_item) && Number(l.product.stock_qty) <= 0) await conn.query("UPDATE products SET item_status = 'sold' WHERE id = ?", [l.product.id]);
@@ -364,11 +373,7 @@ router.post("/price-check", (req, res, next) => (can(req.user, "sales.create") |
   const [rows] = await pool.query("SELECT * FROM products WHERE business_id = ? AND id IN (?)", [bid, items.map((i) => i.productId).filter(Boolean).concat(0)]);
   const products = new Map(rows.map((p) => [p.id, p]));
   const rates = rows.some((p) => p.pricing_mode === "weight") ? await currentRates(pool, bid) : null;
-  for (const it of items) {
-    if (!it.rollId) continue;
-    const [[r]] = await pool.query("SELECT * FROM fabric_rolls WHERE id = ? AND business_id = ?", [Number(it.rollId) || 0, bid]);
-    it.roll = r || null;
-  }
+  await attachRolls(pool, bid, items, { products, locationId: req.branch?.locationId || await defaultLocationId(pool, bid), lock: false });
   // price each line on its own: a line below its cost is reported; other problems are left to the sale itself
   const lines = [];
   const below = [];

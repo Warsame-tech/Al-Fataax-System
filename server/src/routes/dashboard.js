@@ -59,7 +59,7 @@ async function rollFigures(req) {
     `SELECT COALESCE(l.branch_id, ?) branch_id, COUNT(*) n, SUM(r.remaining) meters FROM fabric_rolls r LEFT JOIN stock_locations l ON l.id = r.location_id
       WHERE ${where} GROUP BY COALESCE(l.branch_id, ?)`, [req.branch?.mainId || 0, bid, req.branch?.mainId || 0]);
   const [rows] = await pool.query(
-    `SELECT r.id, r.roll_code, r.verified_length, r.remaining, CONCAT_WS(' ', p.name, NULLIF(p.shade, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) product, l.name location, COALESCE(l.branch_id, ?) branch_id
+    `SELECT r.id, r.verified_length, r.remaining, CONCAT_WS(' ', p.name, NULLIF(p.shade, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) product, l.name location, COALESCE(l.branch_id, ?) branch_id
        FROM fabric_rolls r JOIN products p ON p.id = r.product_id LEFT JOIN stock_locations l ON l.id = r.location_id
       WHERE ${where} ORDER BY r.remaining, r.id LIMIT 8`, [req.branch?.mainId || 0, bid]);
   const at = req.branch?.filterId ? Number(req.branch.filterId) : null;
@@ -69,7 +69,7 @@ async function rollFigures(req) {
   });
   return {
     count: per.reduce((s, x) => s + num(x.n), 0), yards: toYards(per.reduce((s, x) => s + num(x.meters), 0)), branches,
-    least: rows.map((r) => ({ id: r.id, code: r.roll_code, product: r.product, location: branches.length > 1 ? branches.find((b) => b.id === Number(r.branch_id))?.name || r.location : r.location, yards: toYards(num(r.remaining)), of: toYards(num(r.verified_length)) }))
+    least: rows.map((r) => ({ id: r.id, product: r.product, location: branches.length > 1 ? branches.find((b) => b.id === Number(r.branch_id))?.name || r.location : r.location, yards: toYards(num(r.remaining)), of: toYards(num(r.verified_length)) }))
   };
 }
 const r2 = (n) => Math.round(n * 10000) / 10000;

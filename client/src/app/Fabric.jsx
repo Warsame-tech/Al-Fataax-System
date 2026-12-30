@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Icon from "../components/Icon.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { apiRequest } from "../services/api.js";
-import JsBarcode from "jsbarcode";
 import { PageHeader, Tabs, useApi, usePerm, useSubmit, useMoney, useErrorText, Modal, Field, FormError, EmptyState, Loading, SearchBox, PaymentFields, DateRange, daysAgo, isoDate } from "./ui.jsx";
 import { date, fill, qty } from "./format.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 
 /*
  * Fabric businesses:
- *   <RollEntry>    rolls coming in (purchase receipt, stock in, opening stock): roll ID, declared and verified length
- *   <RollPicker>   choose the roll a cut is sold from (POS, invoices), or rolls to move / return
+ *   <RollEntry>    rolls coming in (product form, purchase receipt, stock in): number of rolls × yards in each roll
+ * Rolls have no number for the shop and nobody chooses one: sales and transfers are lengths in yards, and the server
+ * (lib/rolls.js) cuts them from whichever rolls have it.
  *   RollsPage      every roll, what is left on it and its history; waste, damage, re-measuring, inspection of returns
  *   TailoringPage  tailoring orders: measurements, design, fabric (bought here or the customer's own), stages, payments
  * Lengths are typed and shown in yards first (meters can still be chosen); stock is kept in meters; 1 yd = 0.9144 m (the server converts exactly, lib/rolls.js).
@@ -25,8 +25,6 @@ export const toYards = (m) => q4(Number(m) / YARD);
 export const yd = (m) => Math.round((Number(m || 0) / YARD) * 1000) / 1000;
 /** "49.213 yd" */
 export const yardText = (m) => `${qty(yd(m))} yd`;
-/** "49.213 yd · 45 m" */
-export const lengthText = (m) => `${yardText(m)} · ${qty(m)} m`;
 /** a cost or price per meter → per yard */
 export const perYard = (v) => q4(Number(v || 0) * YARD);
 /** any product's stock quantity as it is shown: rolls in yards, everything else in its own unit */
@@ -35,6 +33,24 @@ export const stockUnit = (p) => (isRoll(p) ? "yd" : p?.unit || "");
 export const stockText = (p, v) => `${qty(stockNumber(p, v))} ${stockUnit(p)}`.trim();
 /* a typed length this close to what is there (half a millimeter) means all of it — the same rule as the server (snapLength) */
 const SAME = 0.00051;
+/** what can be sold of a fabric at the selling location (meters): not pieces waiting for inspection or lengths held for orders */
+export const freeOf = (p) => Number(p?.sellable ?? p?.stock ?? 0);
+/**
+ * Carts and invoices saved as drafts before lines were plain yards: a line that named a roll (or was in meters / whole
+ * rolls) becomes yards, and lines of the same fabric become one. priceOf(product) = the price per yard for a changed line.
+ */
+export function plainYards(lines, priceOf = () => undefined) {
+  const out = [];
+  for (const l of lines) {
+    if (!isRoll(l.product) || l.locked) { out.push(l); continue; }
+    const { rollId, roll, ...rest } = l;
+    const yards = l.unit === "yard" ? Number(l.qty) || 0 : toYards((Number(l.qty) || 0) * (l.unit === "roll" ? roll?.remaining || 0 : 1));
+    const same = out.find((x) => x.product.id === l.product.id && !x.locked);
+    if (same) same.qty = q4(Number(same.qty) + yards);
+    else out.push({ ...rest, unit: "yard", qty: l.qty === "" ? "" : yards, price: l.unit === "yard" ? l.price : priceOf(l.product) });
+  }
+  return out;
+}
 /** what can be cut from a roll: its length less what is held for an order */
 export const rollAvailable = (r) => q4((r?.remaining || 0) - (r?.reserved || 0));
 /**
@@ -52,208 +68,66 @@ export function fabricPrice(p, roll, unit, priceList = "retail") {
 
 /* ===================== Rolls coming in ===================== */
 /**
- * value: { unit: "meter" | "yard", rolls: [{ code, declared, verified, dyeLot, cost }] }. unitFixed: the unit comes from the line (purchases).
- * withCost: each roll's own cost (opening stock, stock in; purchases take the line's price instead).
- * Quick fill: the same declared / verified length (and dye lot) for n rolls (e.g. 10 rolls, 50 declared, 48.5 verified).
- * simple (product form): ID and one length per roll, without the frame, titles, dye lot and cost.
- * Paste: a packing list, one roll per line — "ID length" or "ID, declared, verified" (tabs, commas or spaces).
+ * value: { unit: "meter" | "yard", groups: [{ n, len }], rolls } — n rolls of the same length; rolls is one entry per roll,
+ * as the API takes them. unitFixed: the unit comes from the line (an older purchase order in meters).
+ * single (product form): one group only; elsewhere a delivery can have rolls of another length on the next line.
  */
-export function RollEntry({ value, onChange, unitFixed = null, errors = {}, field = "rolls", withCost = false, simple = false }) {
+const MAX_ROLLS = 200;
+const rollsOf = (groups) => groups.flatMap((g) => {
+  if (String(g.n).trim() === "" && String(g.len).trim() === "") return [];
+  const n = String(g.n).trim() === "" ? 1 : Math.floor(Number(g.n));
+  if (!(n > 0) || !(Number(g.len) > 0)) return [{ declared: "", verified: "" }];   // unfinished: the server asks for it
+  return Array.from({ length: Math.min(MAX_ROLLS, n) }, () => ({ declared: g.len, verified: g.len }));
+});
+/* a value saved before groups (drafts): rolls of the same length together */
+const groupsOf = (v) => {
+  if (v?.groups?.length) return v.groups;
+  const by = new Map();
+  for (const r of v?.rolls || []) { const len = String(r.verified || r.declared || ""); by.set(len, (by.get(len) || 0) + 1); }
+  return by.size ? [...by].map(([len, n]) => ({ n: String(n), len })) : [{ n: "", len: "" }];
+};
+export function RollEntry({ value, onChange, unitFixed = null, errors = {}, field = "rolls", single = false }) {
   const { t } = useLanguage();
-  const unit = unitFixed || value.unit || "yard";
-  const rows = value.rolls || [];
-  const [quick, setQuick] = useState({ n: "", declared: "", verified: "", dyeLot: "" });
-  const [pasting, setPasting] = useState(null);
-  const boxRef = useRef(null);
-  const set = (patch) => onChange({ unit, rolls: rows, ...patch });
-  const setRow = (i, k, v) => set({ rolls: rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)) });
-  const kept = () => rows.filter((r) => String(r.code || r.declared || r.verified).trim());
-  const fillRows = () => {
-    const n = Math.min(200, Math.max(0, Math.floor(Number(quick.n) || 0)));
-    if (!n) return;
-    set({ rolls: [...kept(), ...Array.from({ length: n }, () => ({ code: "", declared: quick.declared, verified: quick.verified || quick.declared, dyeLot: quick.dyeLot, cost: "" }))] });
-  };
-  const pasted = (pasting || "").split(/\r?\n/).map((line) => line.trim().split(/[\t,;]+|\s+/).filter(Boolean)).filter((x) => x.length >= 2 && Number(x[1]) > 0)
-    .map((x) => ({ code: x[0], declared: x[1], verified: Number(x[2]) > 0 ? x[2] : x[1], dyeLot: x[3] || "", cost: "" }));
-  const usePaste = () => { set({ rolls: [...kept(), ...pasted].slice(0, 200) }); setPasting(null); };
-  const setLength = (i, v) => set({ rolls: rows.map((r, j) => (j === i ? { ...r, declared: v, verified: v } : r)) });
-  const next = (e) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    const inputs = [...boxRef.current.querySelectorAll(".roll-entry__row input")];
-    inputs[inputs.indexOf(e.target) + 1]?.focus();
-  };
-  const sum = (k) => q4(rows.reduce((s, r) => s + (Number(k === "declared" ? r.declared || r.verified : r.verified) || 0), 0));
+  const unit = unitFixed || "yard";
   const u = unit === "yard" ? "yd" : "m";
-  const unitSwitch = !unitFixed && (
-    <div className="seg seg--sm">{["yard", "meter"].map((x) => <button key={x} type="button" aria-pressed={unit === x} onClick={() => set({ unit: x })}>{t(`ui.fabric.unitsLong.${x}`)}</button>)}</div>
-  );
-  const lengthPh = `${t(simple ? "ui.fabric.rollLength" : "ui.fabric.declared")} (${u})`;
+  // a draft typed in meters: its lengths are turned into yards
+  const groups = !unitFixed && value?.unit === "meter" ? groupsOf(value).map((g) => ({ ...g, len: g.len === "" ? "" : String(yd(g.len)) })) : groupsOf(value);
+  const change = (next) => onChange({ unit, groups: next, rolls: rollsOf(next) });
+  const set = (i, k, v) => change(groups.map((g, j) => (j === i ? { ...g, [k]: v } : g)));
+  const setCount = (i, v) => set(i, "n", v === "" ? "" : String(Math.min(MAX_ROLLS, Math.max(0, Math.floor(Number(v) || 0)))));
+  const rolls = rollsOf(groups);
+  const total = q4(rolls.reduce((s, r) => s + (Number(r.verified) || 0), 0));
+  const err = errors[field] || Object.entries(errors).find(([k]) => k.startsWith(`${field}.`))?.[1];
+  const countLabel = t("ui.fabric.count");
+  const lenLabel = t(unit === "yard" ? "ui.fabric.yardsEach" : "ui.fabric.metersEach");
   return (
-    <div className={"roll-entry" + (simple ? " roll-entry--simple" : "")} ref={boxRef}>
-      {!simple && (
-        <div className="roll-entry__top">
-          <strong><Icon name="roll" /> {t("ui.fabric.rolls")}</strong>
-          {unitSwitch}
+    <div className="roll-entry">
+      {groups.map((g, i) => (
+        <div key={i} className="roll-entry__row">
+          <label><span>{countLabel}</span>
+            <input className={"input" + (err && !(Number(g.n) > 0) ? " has-error" : "")} type="number" min="1" max={MAX_ROLLS} step="1" inputMode="numeric" value={g.n} onChange={(e) => setCount(i, e.target.value)} placeholder="0" aria-label={countLabel} /></label>
+          <span className="roll-entry__x" aria-hidden="true">×</span>
+          <label><span>{lenLabel}</span>
+            <input className={"input" + (err && !(Number(g.len) > 0) ? " has-error" : "")} type="number" min="0" step="any" inputMode="decimal" value={g.len} onChange={(e) => set(i, "len", e.target.value)} placeholder="0" aria-label={lenLabel} /></label>
+          {groups.length > 1 && <button type="button" className="icon-btn" onClick={() => change(groups.filter((_, j) => j !== i))} aria-label={t("ui.common.remove")}><Icon name="x" /></button>}
         </div>
-      )}
-      <div className="roll-entry__quick">
-        <input className="input input--sm" type="number" min="1" step="1" value={quick.n} onChange={(e) => setQuick({ ...quick, n: e.target.value })} placeholder={t("ui.fabric.count")} aria-label={t("ui.fabric.count")} />
-        <input className="input input--sm" type="number" min="0" step="any" value={quick.declared} onChange={(e) => setQuick({ ...quick, declared: e.target.value })} placeholder={lengthPh} aria-label={lengthPh} />
-        {!simple && <input className="input input--sm" type="number" min="0" step="any" value={quick.verified} onChange={(e) => setQuick({ ...quick, verified: e.target.value })} placeholder={`${t("ui.fabric.verified")} (${u})`} aria-label={t("ui.fabric.verified")} />}
-        {!simple && <input className="input input--sm" value={quick.dyeLot} onChange={(e) => setQuick({ ...quick, dyeLot: e.target.value })} placeholder={t("ui.fabric.dyeLot")} aria-label={t("ui.fabric.dyeLot")} maxLength={40} />}
-        <button type="button" className="btn btn--outline btn--sm" onClick={fillRows} disabled={!(Number(quick.n) > 0) || !(Number(quick.declared || quick.verified) > 0)}><Icon name="copy" /><span>{fill(t("ui.fabric.fillN"), { n: Number(quick.n) || 0 })}</span></button>
-        <button type="button" className="btn btn--outline btn--sm" onClick={() => setPasting(pasting === null ? "" : null)} aria-expanded={pasting !== null}><Icon name="download" /><span>{t("ui.fabric.paste")}</span></button>
-        {simple && unitSwitch}
-      </div>
-      {pasting !== null && (
-        <div className="roll-entry__paste">
-          <textarea className="input" rows={4} value={pasting} onChange={(e) => setPasting(e.target.value)} placeholder={t("ui.fabric.pastePh")} aria-label={t("ui.fabric.paste")} />
-          <button type="button" className="btn btn--primary btn--sm" onClick={usePaste} disabled={!pasted.length}>{fill(t("ui.fabric.pasteUse"), { n: pasted.length })}</button>
-        </div>
-      )}
-      {errors[field] && <span className="ff__error">{t(`ui.errors.${errors[field]}`)}</span>}
-      {simple && rows.length > 0 && (
-        <div className="roll-entry__rows">
-          {rows.map((r, i) => (
-            <div key={i} className="roll-entry__row">
-              <span className="roll-entry__no">{i + 1}</span>
-              <input className={"input input--sm" + (errors[`${field}.${i}.code`] ? " has-error" : "")} value={r.code} onChange={(e) => setRow(i, "code", e.target.value)} onKeyDown={next} placeholder={`${t("ui.fabric.rollId")} (${t("ui.fabric.auto")})`} aria-label={t("ui.fabric.rollId")} maxLength={40} />
-              <input className={"input input--sm" + (errors[`${field}.${i}.verified`] || errors[`${field}.${i}.declared`] ? " has-error" : "")} type="number" min="0" step="any" value={r.verified} onChange={(e) => setLength(i, e.target.value)} onKeyDown={next} placeholder={lengthPh} aria-label={lengthPh} />
-              <button type="button" className="icon-btn" onClick={() => set({ rolls: rows.filter((_, j) => j !== i) })} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
-            </div>
-          ))}
-        </div>
-      )}
-      {!simple && rows.length > 0 && (
-        <div className={"roll-entry__rows" + (withCost ? " has-cost" : "")}>
-          <div className="roll-entry__row roll-entry__row--head" aria-hidden="true"><span>#</span><span>{t("ui.fabric.rollId")}</span><span>{t("ui.fabric.declared")} ({u})</span><span>{t("ui.fabric.verified")} ({u})</span>
-            <span>{t("ui.fabric.dyeLot")}</span>{withCost && <span>{t("ui.fabric.rollCost")}</span>}<span /></div>
-          {rows.map((r, i) => {
-            const short = Number(r.declared) > 0 && Number(r.verified) > 0 ? q4(Number(r.declared) - Number(r.verified)) : 0;
-            return (
-              <div key={i} className="roll-entry__row">
-                <span className="roll-entry__no">{i + 1}</span>
-                <input className={"input input--sm" + (errors[`${field}.${i}.code`] ? " has-error" : "")} value={r.code} onChange={(e) => setRow(i, "code", e.target.value)} onKeyDown={next} placeholder={t("ui.fabric.auto")} aria-label={t("ui.fabric.rollId")} maxLength={40} />
-                <input className={"input input--sm" + (errors[`${field}.${i}.declared`] ? " has-error" : "")} type="number" min="0" step="any" value={r.declared} onChange={(e) => setRow(i, "declared", e.target.value)} onKeyDown={next} placeholder={t("ui.fabric.declared")} aria-label={t("ui.fabric.declared")} />
-                <span className="roll-entry__verified">
-                  <input className={"input input--sm" + (errors[`${field}.${i}.verified`] ? " has-error" : "")} type="number" min="0" step="any" value={r.verified} onChange={(e) => setRow(i, "verified", e.target.value)} onKeyDown={next} placeholder={t("ui.fabric.verified")} aria-label={t("ui.fabric.verified")} />
-                  {short !== 0 && <small className={short > 0 ? "is-neg" : "is-pos"}>{short > 0 ? "−" : "+"}{qty(Math.abs(short))}</small>}
-                </span>
-                <input className="input input--sm" value={r.dyeLot || ""} onChange={(e) => setRow(i, "dyeLot", e.target.value)} onKeyDown={next} placeholder={t("ui.fabric.dyeLot")} aria-label={t("ui.fabric.dyeLot")} maxLength={40} />
-                {withCost && <input className={"input input--sm" + (errors[`${field}.${i}.cost`] ? " has-error" : "")} type="number" min="0" step="any" value={r.cost || ""} onChange={(e) => setRow(i, "cost", e.target.value)} onKeyDown={next} placeholder={t("ui.fabric.rollCost")} aria-label={t("ui.fabric.rollCost")} />}
-                <button type="button" className="icon-btn" onClick={() => set({ rolls: rows.filter((_, j) => j !== i) })} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {withCost && rows.length > 0 && <small className="ff__hint">{t("ui.fabric.rollCostHint")}</small>}
+      ))}
       <div className="roll-entry__foot">
-        <button type="button" className="btn btn--outline btn--sm" onClick={() => set({ rolls: [...rows, { code: "", declared: "", verified: "", dyeLot: rows.at(-1)?.dyeLot || "", cost: "" }] })}><Icon name="plus" /><span>{t("ui.fabric.addRoll")}</span></button>
-        {simple && rows.length > 0 && <span className="muted">{fill(t("ui.fabric.rollsCount"), { n: rows.length })} · {qty(sum("verified"))} {u}</span>}
-        {!simple && rows.length > 0 && <span className="muted">{fill(t("ui.fabric.entryTotals"), { n: rows.length, declared: `${qty(sum("declared"))} ${u}`, verified: `${qty(sum("verified"))} ${u}` })}
-          {unit === "yard" ? ` = ${qty(toMeters(sum("verified"), "yard"))} m` : ` = ${yardText(sum("verified"))}`}</span>}
+        {!single && total > 0 && <button type="button" className="link-btn" onClick={() => change([...groups, { n: "", len: "" }])}><Icon name="plus" /> {t("ui.fabric.otherLength")}</button>}
+        {total > 0 && <span className="muted">{fill(t("ui.fabric.rollsCount"), { n: rolls.length })} · <strong>{qty(total)} {u}</strong></span>}
       </div>
-      {!simple && <small className="ff__hint">{t("ui.fabric.entryHelp")}</small>}
+      {err && <span className="ff__error">{t(`ui.errors.${err}`)}</span>}
     </div>
   );
 }
 /** RollEntry value → what the API takes */
-export const rollsPayload = (v) => (v?.rolls || []).filter((r) => String(r.code || "").trim() || String(r.declared || "").trim() || String(r.verified || "").trim())
-  .map((r) => ({ code: String(r.code || "").trim(), declared: r.declared === "" ? null : r.declared, verified: r.verified === "" ? r.declared : r.verified,
-    dyeLot: String(r.dyeLot || "").trim(), ...(String(r.cost ?? "").trim() !== "" ? { cost: r.cost } : {}) }));
+export const rollsPayload = (v) => (v?.rolls || []).map((r) => { const len = Number(r.verified || r.declared) || 0; return { declared: len || null, verified: len }; });
 /** verified meters in a RollEntry value */
 export const rollsVerified = (v) => q4((v?.rolls || []).reduce((s, r) => s + toMeters(Number(r.verified || r.declared) || 0, v.unit), 0));
 export const rollsDeclared = (v) => q4((v?.rolls || []).reduce((s, r) => s + (Number(r.declared || r.verified) || 0), 0));
 
-/* ===================== Choosing rolls ===================== */
-/**
- * Lists a product's rolls: sellable (available at the POS location) by default, or { locationId, statuses } for transfers;
- * filter(r) narrows (e.g. rolls of one purchase). multi: tick several; otherwise a click picks one.
- */
-export function RollPicker({ product, multi = false, value = [], locationId = null, sellable = true, filter, onDone, onClose, title, list: given, lots = [] }) {
-  const { t, lang } = useLanguage();
-  const m = useMoney();
-  const params = new URLSearchParams({ productId: product.id, ...(sellable ? { sellable: "1" } : { status: "in_stock" }), ...(locationId ? { locationId } : {}) });
-  const res = useApi(given ? null : `/api/rolls?${params}`);
-  const [chosen, setChosen] = useState(value);
-  const [q, setQ] = useState("");
-  const all = useMemo(() => (given || res.data?.rolls || []).filter((r) => !filter || filter(r)), [given, res.data, filter]);
-  const shown = all.filter((r) => !q || r.code.toLowerCase().includes(q.trim().toLowerCase()));
-  const pick = (r) => {
-    if (!multi) return onDone([r.id], [r]);
-    setChosen((c) => (c.includes(r.id) ? c.filter((x) => x !== r.id) : [...c, r.id]));
-  };
-  const onScan = (e) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    const r = all.find((x) => x.code.toLowerCase() === q.trim().toLowerCase());
-    if (r) { pick(r); setQ(""); }
-  };
-  return (
-    <Modal title={title || fill(t("ui.fabric.choose"), { name: product.name })} onClose={onClose} wide>
-      <div className="form-grid">
-        <div className="device-picker__search">
-          <Icon name="barcode" />
-          <input className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onScan} placeholder={t("ui.fabric.scanPh")} />
-        </div>
-        {multi && <p className="muted">{fill(t("ui.devices.chosen"), { n: chosen.length })}</p>}
-        {!given && res.loading && !res.data ? <Loading /> : all.length === 0 ? <EmptyState icon="roll" text={t("ui.fabric.noneAvailable")} /> : (
-          <ul className="device-picker__list roll-picker">
-            {shown.map((r) => (
-              <li key={r.id}>
-                <label className={"device-picker__item" + (chosen.includes(r.id) ? " is-on" : "")} onClick={multi ? undefined : (e) => { e.preventDefault(); pick(r); }}>
-                  {multi ? <input type="checkbox" checked={chosen.includes(r.id)} onChange={() => pick(r)} /> : <Icon name="roll" />}
-                  <span><strong>{r.code}</strong> · {lengthText(sellable ? rollAvailable(r) : r.remaining)}
-                    {r.status !== "available" && <> · <span className={`roll-status is-${r.status}`}>{t(`ui.fabric.status.${r.status}`)}</span></>}
-                    {r.remnant && <> <span className="roll-badge is-remnant">{t("ui.fabric.remnant")}</span></>}
-                    {r.dyeLot && <> <span className={"roll-badge" + (lots.length && !lots.includes(r.dyeLot) ? " is-warn" : "")}>{fill(t("ui.fabric.lotN"), { lot: r.dyeLot })}</span></>}</span>
-                  <span className="roll-bar" aria-hidden="true"><span style={{ width: `${Math.max(2, Math.min(100, (r.remaining / (r.verified || r.remaining || 1)) * 100))}%` }} /></span>
-                  <small className="muted">{[r.location, r.verified !== r.remaining ? fill(t("ui.fabric.ofVerified"), { m: qty(yd(r.verified)) }) : null,
-                    r.reserved > 0 ? fill(t("ui.fabric.reservedFor"), { m: qty(yd(r.reserved)), who: r.reservedFor || "" }) : null,
-                    r.priceOverride !== null && r.priceOverride !== undefined ? fill(t("ui.fabric.rollPriceShort"), { price: m(perYard(r.priceOverride)) }) : null,
-                    r.receivedAt ? date(r.receivedAt, lang) : null].filter(Boolean).join(" · ")}</small>
-                  {lots.length > 0 && r.dyeLot && !lots.includes(r.dyeLot) && <small className="roll-warn"><Icon name="alert" /> {fill(t("ui.fabric.otherLot"), { lots: lots.join(", ") })}</small>}
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="form-actions sheet-actions">
-          <button type="button" className="btn btn--outline" onClick={onClose}>{t("ui.common.cancel")}</button>
-          {multi && <button type="button" className="btn btn--primary" disabled={!chosen.length} onClick={() => onDone(chosen, all.filter((r) => chosen.includes(r.id)))}><Icon name="check" /><span>{fill(t("ui.fabric.useChosen"), { n: chosen.length })}</span></button>}
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
 /* ===================== Rolls page ===================== */
 const STATUSES = ["available", "pending_inspection", "finished", "damaged", "returned_supplier"];
-
-/** Printable roll labels (60 × 40 mm): roll ID barcode (Code 128), fabric, length, dye lot. */
-export function printRollLabels(rolls, shop) {
-  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const labels = rolls.map((r) => {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    JsBarcode(svg, r.code, { format: "CODE128", height: 42, width: 1.6, fontSize: 13, margin: 0 });
-    return `<div class="label"><div class="shop">${esc(shop)}</div><div class="name">${esc(r.product)}</div>${svg.outerHTML}
-      <div class="meta">${esc(lengthText(r.remaining))}${r.dyeLot ? ` · Lot ${esc(r.dyeLot)}` : ""}</div></div>`;
-  }).join("");
-  const w = window.open("", "_blank", "width=720,height=640");
-  if (!w) return false;
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Roll labels</title><style>
-    @page { margin: 6mm; } body { margin: 0; font-family: system-ui, sans-serif; }
-    .sheet { display: flex; flex-wrap: wrap; gap: 3mm; } .label { width: 60mm; height: 40mm; box-sizing: border-box; padding: 2.5mm; border: 1px dashed #bbb; display: flex; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden; page-break-inside: avoid; }
-    .shop { font-size: 8pt; color: #555; } .name { font-size: 9.5pt; font-weight: 600; text-align: center; } .label svg { max-width: 100%; height: auto; } .meta { font-size: 8pt; }
-  </style></head><body><div class="sheet">${labels}</div></body></html>`);
-  w.document.close();
-  // printed from here (the page's security policy allows no inline scripts); the labels are inline SVG, nothing to wait for
-  w.focus();
-  w.print();
-  return true;
-}
 
 export function RollsPage() {
   const { t } = useLanguage();
@@ -276,24 +150,19 @@ export function RollsPage() {
   );
 }
 
-const VIEWS = ["in_stock", "remnant", "reserved", "short"];
+const VIEWS = ["in_stock", "reserved"];
 
 function RollList() {
   const { t, lang } = useLanguage();
   const m = useMoney();
-  const { business } = useAuth();
   const [q, setQ] = useState("");
   const [view, setView] = useState("in_stock");
-  const [dyeLot, setDyeLot] = useState("");
   const [productId, setProductId] = useState("");
   const query = VIEWS.includes(view) && view !== "in_stock" ? { [view]: "1", status: "in_stock" } : { status: view };
-  const list = useApi(`/api/rolls?${new URLSearchParams({ q, productId, dyeLot: dyeLot.trim(), ...query })}`);
+  const list = useApi(`/api/rolls?${new URLSearchParams({ q, productId, ...query })}`);
   const [open, setOpen] = useState(null);
-  const [picked, setPicked] = useState([]);
   const rows = list.data?.rolls || [];
   const totals = list.data?.products || [];
-  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const labelRolls = rows.filter((r) => picked.includes(r.id));
   return (
     <>
       {totals.length > 0 && (
@@ -301,7 +170,7 @@ function RollList() {
           {totals.map((x) => (
             <button key={x.productId} type="button" className={"roll-total" + (String(x.productId) === productId ? " is-on" : "")} onClick={() => setProductId(String(x.productId) === productId ? "" : String(x.productId))}>
               <strong>{x.product}</strong>
-              <span>{fill(t("ui.fabric.rollsCount"), { n: x.rolls })} · {lengthText(x.meters)}</span>
+              <span>{fill(t("ui.fabric.rollsCount"), { n: x.rolls })} · {yardText(x.meters)}</span>
               {x.pending > 0 && <small className="roll-status is-pending_inspection">{fill(t("ui.fabric.pendingM"), { m: qty(yd(x.pending)) })}</small>}
             </button>
           ))}
@@ -314,28 +183,19 @@ function RollList() {
           <option value="">{t("ui.common.all")}</option>
           {STATUSES.map((s) => <option key={s} value={s}>{t(`ui.fabric.status.${s}`)}</option>)}
         </select>
-        <input className="input input--auto" value={dyeLot} onChange={(e) => setDyeLot(e.target.value)} placeholder={t("ui.fabric.dyeLot")} aria-label={t("ui.fabric.dyeLot")} maxLength={40} />
-        <button type="button" className="btn btn--outline" disabled={!labelRolls.length} onClick={() => printRollLabels(labelRolls, business?.name)}>
-          <Icon name="printer" /><span>{fill(t("ui.fabric.printLabels"), { n: labelRolls.length })}</span></button>
       </div>
       {list.loading && !list.data ? <Loading /> : rows.length === 0 ? <EmptyState icon="roll" text={t("ui.fabric.noRolls")} /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th><input type="checkbox" aria-label={t("ui.fabric.pickAll")} checked={picked.length > 0 && rows.every((r) => picked.includes(r.id))} onChange={(e) => setPicked(e.target.checked ? rows.map((r) => r.id) : [])} /></th>
-            <th>{t("ui.fabric.rollId")}</th><th>{t("ui.common.product")}</th><th className="num">{t("ui.fabric.verified")}</th><th className="num">{t("ui.fabric.metersSold")}</th><th className="num">{t("ui.fabric.remaining")}</th><th className="num">{t("ui.fabric.declared")}</th>
-            <th>{t("ui.fabric.dyeLot")}</th><th className="num">{t("ui.fabric.costPerMeter")}</th><th>{t("ui.stock.location")}</th><th>{t("ui.common.status")}</th><th>{t("ui.fabric.receivedOn")}</th></tr></thead>
+          <thead><tr><th>{t("ui.common.product")}</th><th className="num">{t("ui.fabric.rollLength")}</th><th className="num">{t("ui.fabric.metersSold")}</th><th className="num">{t("ui.fabric.remaining")}</th>
+            <th className="num">{t("ui.fabric.costPerMeter")}</th><th>{t("ui.stock.location")}</th><th>{t("ui.common.status")}</th><th>{t("ui.fabric.receivedOn")}</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.id} className="is-clickable" onClick={() => setOpen(r.id)}>
-              <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.includes(r.id)} onChange={() => toggle(r.id)} aria-label={r.code} /></td>
-              <td><strong>{r.code}</strong>{r.parentRoll && <small className="cell-sub">{fill(t("ui.fabric.fromRoll"), { roll: r.parentRoll })}</small>}{r.supplier && <small className="cell-sub">{r.supplier}{r.purchaseNo ? ` · ${r.purchaseNo}` : ""}</small>}</td>
-              <td>{r.product}</td>
+              <td><strong>{r.product}</strong>{r.supplier && <small className="cell-sub">{r.supplier}{r.purchaseNo ? ` · ${r.purchaseNo}` : ""}</small>}</td>
               <td className="num">{yardText(r.verified)}</td>
               <td className="num">{r.sold > 0 ? yardText(r.sold) : "—"}</td>
-              <td className="num"><strong>{yardText(r.remaining)}</strong><small className="cell-sub">{qty(r.remaining)} m</small>
-                {r.reserved > 0 && <small className="cell-sub roll-badge">{fill(t("ui.fabric.heldM"), { m: qty(yd(r.reserved)) })}</small>}
-                {r.remnant && <small className="cell-sub"><span className="roll-badge is-remnant">{t("ui.fabric.remnant")}</span></small>}</td>
-              <td className="num">{r.declared === null ? "—" : yardText(r.declared)}{r.shortage > 0 && <small className="cell-sub is-neg">−{yardText(r.shortage)}</small>}</td>
-              <td>{r.dyeLot || "—"}</td>
-              <td className="num">{r.costPerMeter === null || r.costPerMeter === undefined ? "—" : m(perYard(r.costPerMeter))}{r.priceOverride !== null && <small className="cell-sub">{fill(t("ui.fabric.rollPriceShort"), { price: m(perYard(r.priceOverride)) })}</small>}</td>
+              <td className="num"><strong>{yardText(r.remaining)}</strong>
+                {r.reserved > 0 && <small className="cell-sub roll-badge">{fill(t("ui.fabric.heldM"), { m: qty(yd(r.reserved)) })}</small>}</td>
+              <td className="num">{r.costPerMeter === null || r.costPerMeter === undefined ? "—" : m(perYard(r.costPerMeter))}</td>
               <td>{r.location || "—"}{r.branch && r.branch !== r.location && <small className="cell-sub">{r.branch}</small>}</td>
               <td><span className={`roll-status is-${r.status}`}>{t(`ui.fabric.status.${r.status}`)}</span></td>
               <td>{date(r.receivedAt, lang)}</td>
@@ -377,17 +237,16 @@ function CountSheet() {
       {done && <p className="form-status form-status--success">{fill(t("ui.fabric.countSaved"), { n: done.changed, m: qty(yd(done.difference)) })}</p>}
       {locationId && (list.loading && !list.data ? <Loading /> : rows.length === 0 ? <EmptyState icon="roll" text={t("ui.fabric.noRolls")} /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>{t("ui.fabric.rollId")}</th><th>{t("ui.common.product")}</th><th className="num">{t("ui.fabric.onRecord")}</th><th className="num">{t("ui.fabric.measuredLength")} ({unit === "yard" ? "yd" : "m"})</th><th className="num">{t("ui.fabric.difference")}</th></tr></thead>
+          <thead><tr><th>{t("ui.common.product")}</th><th className="num">{t("ui.fabric.onRecord")}</th><th className="num">{t("ui.fabric.measuredLength")} ({unit === "yard" ? "yd" : "m"})</th><th className="num">{t("ui.fabric.difference")}</th></tr></thead>
           <tbody>{rows.map((r) => {
             const v = counts[r.id];
             const raw = v === undefined || v === "" ? null : q4(toMeters(v, unit) - r.remaining);
             const diff = raw !== null && Math.abs(raw) <= SAME ? 0 : raw;
             return (
               <tr key={r.id}>
-                <td><strong>{r.code}</strong>{r.dyeLot && <small className="cell-sub">{fill(t("ui.fabric.lotN"), { lot: r.dyeLot })}</small>}</td>
-                <td>{r.product}</td>
+                <td><strong>{r.product}</strong></td>
                 <td className="num">{qty(unit === "yard" ? yd(r.remaining) : r.remaining)}</td>
-                <td className="num"><input className="input input--sm input--num" type="number" min="0" step="any" value={v ?? ""} onChange={(e) => setCounts({ ...counts, [r.id]: e.target.value })} aria-label={`${t("ui.fabric.measuredLength")} ${r.code}`} /></td>
+                <td className="num"><input className="input input--sm input--num" type="number" min="0" step="any" value={v ?? ""} onChange={(e) => setCounts({ ...counts, [r.id]: e.target.value })} aria-label={`${t("ui.fabric.measuredLength")} ${r.product}`} /></td>
                 <td className={"num" + (diff < 0 ? " is-neg" : diff > 0 ? " is-pos" : "")}>{diff === null ? "—" : `${diff > 0 ? "+" : ""}${unit === "yard" ? yardText(diff) : `${qty(diff)} m`}`}</td>
               </tr>
             );
@@ -420,16 +279,16 @@ function FabricReport() {
               <tbody>{d.bySupplier.map((x) => <tr key={x.supplierId || 0}><td>{x.supplier || t("ui.fabric.noSupplier")}</td><td className="num">{yardText(x.meters)}</td><td className="num">{m(x.revenue)}</td><td className="num">{m(x.cost)}</td><td className="num"><strong>{m(x.profit)}</strong></td><td className="num">{pct(x.margin)}</td></tr>)}</tbody>
             </table></div>
           )}
-          <h3 className="panel-card__title"><Icon name="roll" />{t("ui.fabric.byRoll")}</h3>
-          {!d.byRoll.length ? <p className="muted">{t("ui.fabric.noSales")}</p> : (
+          <h3 className="panel-card__title"><Icon name="roll" />{t("ui.fabric.byFabric")}</h3>
+          {!d.byProduct.length ? <p className="muted">{t("ui.fabric.noSales")}</p> : (
             <div className="table-wrap"><table className="table table--compact">
-              <thead><tr><th>{t("ui.fabric.rollId")}</th><th>{t("ui.common.product")}</th><th className="num">{t("ui.fabric.metersSold")}</th><th className="num">{t("ui.fabric.revenue")}</th><th className="num">{t("ui.fabric.cost")}</th><th className="num">{t("ui.fabric.profit")}</th><th className="num">{t("ui.fabric.margin")}</th></tr></thead>
-              <tbody>{d.byRoll.map((x) => <tr key={x.rollId}><td><strong>{x.roll}</strong>{x.supplier && <small className="cell-sub">{x.supplier}</small>}</td><td>{x.product}</td><td className="num">{yardText(x.meters)}</td><td className="num">{m(x.revenue)}</td><td className="num">{m(x.cost)}</td><td className="num"><strong>{m(x.profit)}</strong></td><td className="num">{pct(x.margin)}</td></tr>)}</tbody>
+              <thead><tr><th>{t("ui.common.product")}</th><th className="num">{t("ui.fabric.metersSold")}</th><th className="num">{t("ui.fabric.revenue")}</th><th className="num">{t("ui.fabric.cost")}</th><th className="num">{t("ui.fabric.profit")}</th><th className="num">{t("ui.fabric.margin")}</th></tr></thead>
+              <tbody>{d.byProduct.map((x) => <tr key={x.productId}><td><strong>{x.product}</strong></td><td className="num">{yardText(x.meters)}</td><td className="num">{m(x.revenue)}</td><td className="num">{m(x.cost)}</td><td className="num"><strong>{m(x.profit)}</strong></td><td className="num">{pct(x.margin)}</td></tr>)}</tbody>
             </table></div>
           )}
-          <h3 className="panel-card__title"><Icon name="alert" />{t("ui.fabric.shortages")}</h3>
-          <p className="muted">{t("ui.fabric.shortagesHelp")}</p>
-          {!d.shortages.length ? <p className="muted">{t("ui.fabric.noShortages")}</p> : (
+          {/* only rolls received before with a shorter length than the supplier declared */}
+          {d.shortages.length > 0 && <h3 className="panel-card__title"><Icon name="alert" />{t("ui.fabric.shortages")}</h3>}
+          {d.shortages.length > 0 && (
             <div className="table-wrap"><table className="table table--compact">
               <thead><tr><th>{t("ui.common.supplier")}</th><th className="num">{t("ui.fabric.rollsShort")}</th><th className="num">{t("ui.fabric.declared")}</th><th className="num">{t("ui.fabric.verified")}</th><th className="num">{t("ui.fabric.shortage")}</th><th className="num">{t("ui.fabric.claimValue")}</th></tr></thead>
               <tbody>{d.shortages.map((x) => <tr key={x.supplierId || 0}><td>{x.supplier || t("ui.fabric.noSupplier")}</td><td className="num">{x.rolls}</td><td className="num">{yardText(x.declared)}</td><td className="num">{yardText(x.verified)}</td><td className="num is-neg">{yardText(x.shortage)}<small className="cell-sub">{qty(x.shortage)} m</small></td><td className="num"><strong>{m(x.value)}</strong></td></tr>)}</tbody>
@@ -453,11 +312,8 @@ function RollDetail({ id, onClose, onChanged }) {
   const [f, setF] = useState({ kind: "waste", length: "", lengthUnit: "yard", reason: "", notes: "" });
   const [note, setNote] = useState("");
   const sub = useSubmit();
-  const { business } = useAuth();
-  const [info, setInfo] = useState(null);          // { dyeLot, priceOverride } being edited
   const [hold, setHold] = useState({ length: "", lengthUnit: "yard", for: "" });
-  const after = (ok) => { if (ok) { d.reload(); onChanged(); setF((x) => ({ ...x, length: "", reason: "", notes: "" })); setNote(""); setInfo(null); setHold({ length: "", lengthUnit: "yard", for: "" }); } return ok; };
-  const saveInfo = (e) => { e.preventDefault(); sub.run(() => apiRequest(`/api/rolls/${id}/details`, { method: "PUT", body: { ...(can("stock.adjust") ? { dyeLot: info.dyeLot } : {}), ...(can("products.edit") ? { priceOverride: String(info.priceOverride).trim() === "" ? "" : q4(Number(info.priceOverride) / YARD) } : {}) } })).then(after); };
+  const after = (ok) => { if (ok) { d.reload(); onChanged(); setF((x) => ({ ...x, length: "", reason: "", notes: "" })); setNote(""); setHold({ length: "", lengthUnit: "yard", for: "" }); } return ok; };
   const reserve = (e) => { e.preventDefault(); sub.run(() => apiRequest(`/api/rolls/${id}/reserve`, { method: "POST", body: hold })).then(after); };
   const release = () => sub.run(() => apiRequest(`/api/rolls/${id}/release`, { method: "POST", body: {} })).then(after);
   const adjust = (e) => { e.preventDefault(); sub.run(() => apiRequest(`/api/rolls/${id}/adjust`, { method: "POST", body: f })).then(after); };
@@ -468,42 +324,24 @@ function RollDetail({ id, onClose, onChanged }) {
     return f.kind === "measured" ? len : f.kind === "found" ? q4(r.remaining + len) : q4(r.remaining - len);
   })() : null;
   return (
-    <Modal title={r ? `${r.code} · ${r.product}` : t("ui.common.loading")} onClose={onClose} wide>
+    <Modal title={r ? r.product : t("ui.common.loading")} onClose={onClose} wide>
       {!r ? <Loading /> : (
         <div className="form-grid">
           <dl className="adj-preview">
             <div className="is-total"><dt>{t("ui.fabric.remaining")}</dt><dd>{yardText(r.remaining)}<small className="cell-sub">{qty(r.remaining)} m</small></dd></div>
-            <div><dt>{t("ui.fabric.verified")}</dt><dd>{yardText(r.verified)}</dd></div>
+            <div><dt>{t("ui.fabric.rollLength")}</dt><dd>{yardText(r.verified)}</dd></div>
             <div><dt>{t("ui.fabric.metersSold")}</dt><dd>{r.sold > 0 ? yardText(r.sold) : "—"}</dd></div>
-            <div><dt>{t("ui.fabric.declared")}</dt><dd>{r.declared === null ? "—" : yardText(r.declared)}{r.shortage > 0 && <small className="cell-sub is-neg">−{yardText(r.shortage)}</small>}</dd></div>
+            {r.shortage > 0 && <div><dt>{t("ui.fabric.declared")}</dt><dd>{yardText(r.declared)}<small className="cell-sub is-neg">−{yardText(r.shortage)}</small></dd></div>}
             {r.costPerMeter !== null && r.costPerMeter !== undefined && <div><dt>{t("ui.fabric.costPerMeter")}</dt><dd>{m(perYard(r.costPerMeter))}</dd></div>}
             <div><dt>{t("ui.stock.location")}</dt><dd>{r.location || "—"}{r.branch && r.branch !== r.location && <small className="cell-sub">{r.branch}</small>}</dd></div>
             <div><dt>{t("ui.common.status")}</dt><dd><span className={`roll-status is-${r.status}`}>{t(`ui.fabric.status.${r.status}`)}</span></dd></div>
           </dl>
           {(r.supplier || r.purchaseNo) && <p className="muted">{[r.supplier, r.purchaseNo, date(r.receivedAt, lang)].filter(Boolean).join(" · ")}</p>}
-          <div className="roll-facts">
-            <span>{t("ui.fabric.dyeLot")}: <strong>{r.dyeLot || "—"}</strong></span>
-            <span>{t("ui.fabric.rollPrice")}: <strong>{r.priceOverride === null ? t("ui.fabric.productPrice") : `${m(perYard(r.priceOverride))} / yd`}</strong></span>
-            {r.remnant && <span className="roll-badge is-remnant">{t("ui.fabric.remnant")}</span>}
-            {r.parentRoll && <span>{fill(t("ui.fabric.fromRoll"), { roll: r.parentRoll })}</span>}
-            {r.reserved > 0 && <span className="roll-badge">{fill(t("ui.fabric.reservedFor"), { m: qty(yd(r.reserved)), who: r.reservedFor || "" })}</span>}
-          </div>
-          <div className="form-actions form-actions--start">
-            <button type="button" className="btn btn--outline btn--sm" onClick={() => printRollLabels([r], business?.name)}><Icon name="printer" /><span>{t("ui.fabric.printLabel")}</span></button>
-            {(can("stock.adjust") || can("products.edit")) && !info && <button type="button" className="btn btn--outline btn--sm" onClick={() => setInfo({ dyeLot: r.dyeLot || "", priceOverride: r.priceOverride === null ? "" : perYard(r.priceOverride) })}><Icon name="pencil" /><span>{t("ui.fabric.editDetails")}</span></button>}
-            {r.reserved > 0 && (can("stock.adjust") || can("sales.create")) && <button type="button" className="btn btn--outline btn--sm" disabled={sub.busy} onClick={release}><Icon name="x" /><span>{t("ui.fabric.release")}</span></button>}
-          </div>
-          {info && (
-            <form onSubmit={saveInfo} className="panel-card form-grid form-grid--2">
-              <h3 className="panel-card__title ff--full"><Icon name="pencil" />{t("ui.fabric.editDetails")}</h3>
-              {can("stock.adjust") && <Field label={t("ui.fabric.dyeLot")}><input className="input" value={info.dyeLot} onChange={(e) => setInfo({ ...info, dyeLot: e.target.value })} maxLength={40} /></Field>}
-              {can("products.edit") && <Field label={`${t("ui.fabric.rollPrice")} ${t("ui.common.optional")}`} error={sub.fieldErrors.priceOverride} hint={t("ui.fabric.rollPriceHint")}>
-                <input className="input" type="number" min="0" step="any" value={info.priceOverride} onChange={(e) => setInfo({ ...info, priceOverride: e.target.value })} placeholder={t("ui.fabric.productPrice")} /></Field>}
-              <div className="form-actions ff--full">
-                <button type="button" className="btn btn--outline" onClick={() => setInfo(null)}>{t("ui.common.cancel")}</button>
-                <button type="submit" className="btn btn--primary" disabled={sub.busy}>{t("ui.common.save")}</button>
-              </div>
-            </form>
+          {r.reserved > 0 && (
+            <div className="roll-facts">
+              <span className="roll-badge">{fill(t("ui.fabric.reservedFor"), { m: qty(yd(r.reserved)), who: r.reservedFor || "" })}</span>
+              {(can("stock.adjust") || can("sales.create")) && <button type="button" className="btn btn--outline btn--sm" disabled={sub.busy} onClick={release}><Icon name="x" /><span>{t("ui.fabric.release")}</span></button>}
+            </div>
           )}
           {r.status === "available" && rollAvailable(r) > 0 && (can("stock.adjust") || can("sales.create")) && (
             <form onSubmit={reserve} className="panel-card form-grid form-grid--2">

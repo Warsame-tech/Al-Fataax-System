@@ -6,7 +6,7 @@ import { ah, id, money, withTx, ensureOwned, badRequest, conflict, num, round2, 
 import { nextNumber, lockProducts, moveStock, moneyMove } from "../lib/ledger.js";
 import { priceLines, goodsCost } from "./sales.js";
 import { sellDevices, returnSoldDevices, deviceLabel, isTracked } from "../lib/devices.js";
-import { isRoll, attachRolls, cutFromRoll, returnCuts, cutsByItem } from "../lib/rolls.js";
+import { isRoll, attachRolls, cutLine, returnCuts, cutsByItem } from "../lib/rolls.js";
 import { consumeForSale, restoreConsumption, viaRecipe } from "../lib/food.js";
 import { branchSql, branchLocation } from "../lib/branches.js";
 import { createWarranties, voidWarranties } from "../lib/warranties.js";
@@ -77,7 +77,7 @@ export async function createInvoice(conn, ctx, body) {
 
   const products = await lockProducts(conn, businessId, items.map((i) => i.productId).filter(Boolean));
   const rates = [...products.values()].some((p) => p.pricing_mode === "weight") ? await currentRates(conn, businessId) : null;
-  await attachRolls(conn, businessId, items);
+  await attachRolls(conn, businessId, items, { products, locationId: ctx.branch?.locationId || await defaultLocationId(conn, businessId) });
   const lines = priceLines(items, products, { user: role, userId, priceList, rates, priceApprover: readApproval(body.priceApprovalToken, businessId, "price") });
   const subtotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));
   const disc = readDiscount(body.discount, subtotal);
@@ -119,7 +119,7 @@ export async function createInvoice(conn, ctx, body) {
         l.priceChanged || l.belowMin ? l.listPrice : null, l.approvedBy || null]
     );
     const devices = await sellDevices(conn, { businessId, userId, product: l.product, line: l, index: i, locationId: loc, refType: "invoice", refId: r.insertId, itemId: it.insertId, customerId });
-    if (isRoll(l.product)) await cutFromRoll(conn, { businessId, product: l.product, rollId: l.rollId, meters: l.qty, locationId: loc, refType: "invoice", refId: r.insertId, itemId: it.insertId, userId, field: `items.${i}.rollId` });
+    if (isRoll(l.product)) await cutLine(conn, { businessId, product: l.product, line: l, locationId: loc, refType: "invoice", refId: r.insertId, itemId: it.insertId, userId, field: `items.${i}.rollId` });
     if (!food) await moveStock(conn, { businessId, userId, product: l.product, qtyChange: -l.qty, type: "invoice", refType: "invoice", refId: r.insertId, locationId: loc, devices: true });
     await createWarranties(conn, { businessId, product: l.product, devices, qty: l.qty, months: l.warrantyMonths, customerId, refType: "invoice", refId: r.insertId, userId, date: ctx.at || null });
     if (Number(l.product.unique_item) && Number(l.product.stock_qty) <= 0) await conn.query("UPDATE products SET item_status = 'sold' WHERE id = ?", [l.product.id]);

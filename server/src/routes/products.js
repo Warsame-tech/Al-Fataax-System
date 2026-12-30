@@ -131,11 +131,20 @@ const SELECT = `SELECT p.*, c.name category_name, b.name brand_name, sp.name sup
   LEFT JOIN brands b ON b.id = p.brand_id AND b.business_id = p.business_id
   LEFT JOIN suppliers sp ON sp.id = p.supplier_id AND sp.business_id = p.business_id`;
 
-/* Location asked for by the request: ?location=default or ?locationId=<id> (null = totals). */
+/* Location asked for by the request: ?location=default (where the branch being worked in sells from) or ?locationId=<id> (null = totals). */
 async function requestedLocation(req) {
-  if (req.query.location === "default") return defaultLocationId(pool, req.business.id);
+  if (req.query.location === "default") return req.branch?.locationId || defaultLocationId(pool, req.business.id);
   return id(req.query.locationId) || null;
 }
+/* fabric: what can be sold from its rolls at a location now (not a piece waiting for inspection, nor a length held for an order) */
+async function sellableOf(bid, loc, rows) {
+  const ids = loc ? rows.filter((p) => p.tracking === "roll").map((p) => p.id) : [];
+  if (!ids.length) return new Map();
+  const [r] = await pool.query("SELECT product_id, SUM(remaining - reserved) free FROM fabric_rolls WHERE business_id = ? AND location_id = ? AND status = 'available' AND product_id IN (?) GROUP BY product_id", [bid, loc, ids]);
+  const free = new Map(r.map((x) => [x.product_id, num(x.free)]));
+  return new Map(ids.map((k) => [k, free.get(k) || 0]));
+}
+const withSellable = (p, free) => (free.has(p.id) ? { ...p, sellable: free.get(p.id) } : p);
 const withLocation = (loc) => (loc
   ? `SELECT p.*, c.name category_name, b.name brand_name, sp.name supplier_name, ps.qty loc_qty, ${EXTRAS} FROM products p
       LEFT JOIN categories c ON c.id = p.category_id AND c.business_id = p.business_id
@@ -216,7 +225,8 @@ router.get("/", requirePerm("products.view"), ah(async (req, res) => {
     summary = { count: total, units: Math.round(num(c.units) * 1000) / 1000, stockValue: can(req.user, "costs.view") ? Math.round(num(c.value) * 10000) / 10000 : null };
   }
   const rates = req.business.profile.jewelry ? await currentRates(pool, bid) : null;
-  res.json({ products: rows.map((p) => shape(p, rates, req.user)), total, summary, page: paged ? page : 1, pageSize: paged ? pageSize : rows.length });
+  const free = await sellableOf(bid, loc, rows);
+  res.json({ products: rows.map((p) => withSellable(shape(p, rates, req.user), free)), total, summary, page: paged ? page : 1, pageSize: paged ? pageSize : rows.length });
 }));
 
 /* GET /api/products/filters — options for the filter dropdowns */
@@ -241,13 +251,13 @@ router.get("/barcode/:code", requirePerm("products.view"), ah(async (req, res) =
   const loc = await requestedLocation(req);
   const [[p]] = await pool.query(`${withLocation(loc)} WHERE p.business_id = ? AND p.is_active = 1 AND (p.barcode = ? OR p.sku = ?) LIMIT 1`, [req.business.id, code, code]);
   const rates = req.business.profile.jewelry ? await currentRates(pool, req.business.id) : null;
-  if (p) return res.json({ product: shape(p, rates, req.user), pack: null });
+  if (p) return res.json({ product: withSellable(shape(p, rates, req.user), await sellableOf(req.business.id, loc, [p])), pack: null });
   const [[x]] = await pool.query(
     `${withLocation(loc)} JOIN product_barcodes xb ON xb.product_id = p.id AND xb.business_id = p.business_id
       WHERE p.business_id = ? AND p.is_active = 1 AND xb.barcode = ? LIMIT 1`, [req.business.id, code]);
   if (!x) return res.status(404).json({ code: "notFound" });
   const [[pack]] = await pool.query("SELECT pack_label, pack_qty FROM product_barcodes WHERE business_id = ? AND barcode = ? AND product_id = ? LIMIT 1", [req.business.id, code, x.id]);
-  res.json({ product: shape(x, rates, req.user), pack: { label: pack.pack_label || null, qty: num(pack.pack_qty) || 1 } });
+  res.json({ product: withSellable(shape(x, rates, req.user), await sellableOf(req.business.id, loc, [x])), pack: { label: pack.pack_label || null, qty: num(pack.pack_qty) || 1 } });
 }));
 
 /* GET /api/products/check-barcode/:code — for the product form: is this barcode already used (also by archived products, and as a packaging barcode)? */

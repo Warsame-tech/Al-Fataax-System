@@ -10,7 +10,7 @@ import { VAT_RATE, vatOf } from "../vat.js";
 import { useDraft, DraftBar } from "../Drafts.jsx";
 import { unitsOf, unitsPer, packPrice } from "../packaging.js";
 import { DevicePicker, deviceText } from "../Devices.jsx";
-import { isRoll, YARD, RollPicker, lengthText, fabricPrice, rollAvailable, yardText } from "../Fabric.jsx";
+import { isRoll, YARD, fabricPrice, freeOf, plainYards, yd, yardText } from "../Fabric.jsx";
 import { ShiftBanner } from "../Shifts.jsx";
 import { canChangePrice, isBelowMin } from "../pricing.js";
 
@@ -18,14 +18,13 @@ import { canChangePrice, isBelowMin } from "../pricing.js";
 const tracked = (p) => ["serial", "imei", "serial_imei"].includes(p?.tracking);
 
 /* A cart line may be sold in a pack of the product (pharmacy: box, strip…); stock is counted in base units.
- * Fabric sold from rolls: a line per roll, sold by the yard, the meter or the whole roll (never more than the roll has). */
-const rollPer = (l) => (l.unit === "yard" ? YARD : l.unit === "roll" ? l.roll?.remaining || 1 : 1);
+ * Fabric sold from rolls: one line per fabric, in yards; the server cuts it from any of the rolls. */
 const r4 = (v) => Math.round(Number(v) * 10000) / 10000;
-const perOf = (l) => (isRoll(l.product) ? rollPer(l) : l.unit ? unitsPer(l.product, l.unit) || 1 : 1);
+const perOf = (l) => (isRoll(l.product) ? YARD : l.unit ? unitsPer(l.product, l.unit) || 1 : 1);
 /* the price list's price for the customer's price type (retail / wholesale) — the same rules as the server */
 const listPriceOf = (l, tier = "retail") => {
   const p = l.product;
-  if (isRoll(p)) return fabricPrice(p, l.roll, l.unit, tier);
+  if (isRoll(p)) return fabricPrice(p, null, "yard", tier);
   const wholesale = tier === "wholesale" && p.wholesalePrice !== null && p.wholesalePrice !== undefined;
   const base = wholesale ? p.wholesalePrice : p.sellingPrice;
   if (!l.unit) return base;
@@ -36,10 +35,9 @@ const hasOwnPrice = (l) => l.price !== undefined && l.price !== null && l.price 
 const priceOf = (l, tier) => (hasOwnPrice(l) ? Number(l.price) : listPriceOf(l, tier));
 /* cart lines as the API takes them */
 const saleItems = (cart) => cart.map((l) => ({ productId: l.product.id, qty: l.qty, ...(l.unit ? { unit: l.unit } : {}), ...(l.deviceIds ? { deviceIds: l.deviceIds } : {}),
-  ...(l.rollId ? { rollId: l.rollId } : {}), ...(hasOwnPrice(l) ? { unitPrice: Number(l.price) } : {}) }));
-const maxOf = (l) => Math.floor(((isRoll(l.product) ? rollAvailable(l.roll) : l.product.stock) / perOf(l)) * 10000 + 1e-6) / 10000;
-const keyOf = (l) => (l.rollId ? `${l.product.id}:${l.rollId}` : String(l.product.id));
-const ROLL_UNITS = ["yard", "meter", "roll"];
+  ...(hasOwnPrice(l) ? { unitPrice: Number(l.price) } : {}) }));
+const maxOf = (l) => Math.floor(((isRoll(l.product) ? freeOf(l.product) : l.product.stock) / perOf(l)) * 10000 + 1e-6) / 10000;
+const keyOf = (l) => String(l.product.id);
 
 export default function Pos() {
   const { t } = useLanguage();
@@ -107,9 +105,17 @@ function Register() {
   };
   /* n: units to add (1, or the units in a scanned packaging barcode, e.g. a box of 12) */
   const add = (p, n = 1) => {
-    if (p.stock <= 0) { setNotice(fill(t("ui.errors.insufficientStock"), { product: p.name, available: qty(p.stock) })); return false; }
+    if (freeOf(p) <= 0) { setNotice(fill(t("ui.errors.insufficientStock"), { product: p.name, available: isRoll(p) ? yardText(0) : qty(p.stock) })); return false; }
     if (tracked(p)) { setPicking(p); return true; }       // choose the exact device(s)
-    if (isRoll(p)) { setRollFor(p); return true; }         // choose the roll the fabric is cut from
+    if (isRoll(p)) {                                      // fabric: one more yard
+      const had = cart.find((l) => l.product.id === p.id);
+      const line = { product: p, unit: "yard", price: had?.price };
+      const next = Math.min((had?.qty || 0) + 1, maxOf(line));
+      setNotice((had?.qty || 0) + 1 > next + 0.0001 ? fill(t("ui.pos.packCapped"), { qty: qty(yd(freeOf(p))), unit: "yd" }) : null);
+      setCart((c) => (c.some((l) => l.product.id === p.id) ? c.map((l) => (l.product.id === p.id ? { ...l, product: p, qty: next } : l)) : [...c, { ...line, qty: next }]));
+      setActive(String(p.id)); setPulse((x) => x + 1);
+      return true;
+    }
     const line = cart.find((l) => l.product.id === p.id);
     const inCart = line ? line.qty * perOf(line) : 0;
     setNotice(inCart + n > p.stock ? fill(t("ui.pos.packCapped"), { qty: qty(p.stock), unit: p.unit }) : null);
@@ -121,14 +127,6 @@ function Register() {
     setActive(String(p.id));
     setPulse((n) => n + 1);
     return true;
-  };
-  /* fabric: a roll chosen (picker or scanned roll ID) becomes its own line, starting at 1 yard */
-  const [rollFor, setRollFor] = useState(null);
-  const startLine = (l) => ({ ...l, qty: Math.min(1, maxOf(l)) });
-  const addRoll = (p, roll) => {
-    const key = `${p.id}:${roll.id}`;
-    setCart((c) => (c.some((l) => keyOf(l) === key) ? c : [...c, startLine({ product: p, rollId: roll.id, roll, unit: "yard" })]));
-    setActive(key); setPulse((x) => x + 1); setNotice(null);
   };
   const setQty = (key, v) => setCart((c) => c.map((l) => (keyOf(l) === key ? { ...l, qty: Math.max(0, Math.min(Number(v) || 0, maxOf(l))) } : l)).filter((l) => l.qty > 0));
   /* switching a line to another pack starts it at 1 of that pack (if the stock allows it) */
@@ -171,13 +169,6 @@ function Register() {
       add(product, pack?.qty || 1); showScanned(product);
       return true;
     } catch {
-      // a fabric roll ID scanned: cut from that roll
-      try {
-        const { roll } = await apiRequest(`/api/rolls/code/${encodeURIComponent(value)}`);
-        if (roll.status !== "available") { setNotice(fill(t("ui.fabric.notSellable"), { roll: roll.code, status: t(`ui.fabric.status.${roll.status}`) })); return true; }
-        const { products: found } = await apiRequest(`/api/products?location=default&id=${roll.productId}`);
-        if (found[0]) { addRoll(found[0], roll); showScanned(found[0]); return true; }
-      } catch { /* not a roll */ }
       // a serial number / IMEI scanned: add that exact device
       try { const { device } = await apiRequest(`/api/devices/lookup/${encodeURIComponent(value)}`); if (device) return addDevice(device); } catch { /* not a device */ }
       try {
@@ -233,25 +224,13 @@ function Register() {
                 <span className="pos2__line-name">{l.product.name}{l.product.rxRequired && <span className="rx-tag" title={t("ui.products.rxRequired")}>Rx</span>}</span>
                 <span className="pos2__line-total">{m(l.qty * priceOf(l, tier))}</span>
               </div>
-              {l.roll && (() => {
-                // fabric: what stays on the roll after this cut, and a warning when another line of this fabric is from a different dye lot
-                const cut = l.unit === "roll" ? rollAvailable(l.roll) : Math.round(Number(l.qty || 0) * rollPer(l) * 10000) / 10000;
-                const other = cart.find((x) => x.product.id === l.product.id && x.rollId !== l.rollId && x.roll?.dyeLot && l.roll.dyeLot && x.roll.dyeLot !== l.roll.dyeLot);
-                return (<>
-                  <small className="pos2__roll"><Icon name="roll" /> {l.roll.code}{l.roll.dyeLot ? ` · ${fill(t("ui.fabric.lotN"), { lot: l.roll.dyeLot })}` : ""} · {fill(t("ui.fabric.leftAfter"), { len: lengthText(Math.max(0, Math.round((rollAvailable(l.roll) - cut) * 10000) / 10000)) })}
-                    {l.roll.remnant && <> <span className="roll-badge is-remnant">{t("ui.fabric.remnant")}</span></>}</small>
-                  {other && <small className="roll-warn"><Icon name="alert" /> {fill(t("ui.fabric.mixedLots"), { a: l.roll.dyeLot, b: other.roll.dyeLot })}</small>}
-                  {l.unit !== "roll" && <span className="len-quick" onClick={(e) => e.stopPropagation()}>{[0.5, 1, 2, 3, 5].map((v) => <button key={v} type="button" onClick={() => setQty(keyOf(l), v)}>{v}</button>)}</span>}
-                </>);
-              })()}
+              {isRoll(l.product) && (<>
+                <small className="pos2__roll"><Icon name="roll" /> {fill(t("ui.fabric.leftAfter"), { len: yardText(Math.max(0, freeOf(l.product) - Number(l.qty || 0) * YARD)) })}</small>
+                <span className="len-quick" onClick={(e) => e.stopPropagation()}>{[0.5, 1, 2, 3, 5].map((v) => <button key={v} type="button" onClick={() => setQty(keyOf(l), v)}>{v}</button>)}</span>
+              </>)}
               <div className="pos2__line-bottom">
                 {isRoll(l.product) ? (
-                  <span className="pos2__unit" onClick={(e) => e.stopPropagation()}>
-                    <select value={l.unit || l.product.unit} onChange={(e) => setUnit(keyOf(l), e.target.value)} aria-label={t("ui.pos.sellUnit")}>
-                      {ROLL_UNITS.map((u) => <option key={u} value={u}>{u === "roll" ? t("ui.fabric.wholeRoll") : unitLabel(u)}</option>)}
-                    </select>
-                    <small>{fill(t("ui.pos.atPrice"), { price: m(priceOf(l, tier)) })}</small>
-                  </span>
+                  <small>{qty(l.qty)} yd × {m(priceOf(l, tier))}</small>
                 ) : unitsOf(l.product, "sell").length > 1 ? (
                   <span className="pos2__unit" onClick={(e) => e.stopPropagation()}>
                     <select value={l.unit || l.product.unit} onChange={(e) => setUnit(keyOf(l), e.target.value)} aria-label={t("ui.pos.sellUnit")}>
@@ -265,10 +244,10 @@ function Register() {
                     <button type="button" className="pos2__devbtn" onClick={(e) => { e.stopPropagation(); setPicking(l.product); }}><Icon name="smartphone" /> {fill(t("ui.devices.count"), { n: l.qty })}</button>
                     <button type="button" className="qty-ctl__x" onClick={() => removeLine(keyOf(l))} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
                   </div>
-                ) : <div className="qty-ctl">
-                  <button type="button" onClick={() => setQty(keyOf(l), l.qty - 1)} aria-label="−" disabled={l.unit === "roll"}><Icon name="minus" /></button>
-                  <input type="number" min="0" step="any" value={l.qty} onChange={(e) => setQty(keyOf(l), e.target.value)} aria-label={t("ui.common.qty")} disabled={l.unit === "roll"} />
-                  <button type="button" onClick={() => setQty(keyOf(l), l.qty + 1)} aria-label="+" disabled={l.unit === "roll"}><Icon name="plus" /></button>
+                ) : <div className={"qty-ctl" + (isRoll(l.product) ? " qty-ctl--yards" : "")}>
+                  <button type="button" onClick={() => setQty(keyOf(l), l.qty - 1)} aria-label="−"><Icon name="minus" /></button>
+                  <input type="number" min="0" step="any" value={l.qty} onChange={(e) => setQty(keyOf(l), e.target.value)} aria-label={t("ui.common.qty")} />
+                  <button type="button" onClick={() => setQty(keyOf(l), l.qty + 1)} aria-label="+"><Icon name="plus" /></button>
                   <button type="button" className="qty-ctl__x" onClick={() => removeLine(keyOf(l))} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
                 </div>}
               </div>
@@ -303,8 +282,8 @@ function Register() {
 
         <DraftBar draft={draft} compact canSave={cart.length > 0}
           title={`${customer?.name || t("ui.pos.walkInDefault")} · ${fill(t("ui.pos.itemsCount"), { n: qty(itemCount) })} · ${m(subtotal)}`}
-          getData={() => ({ customerId, addVat, cart: cart.map((l) => ({ product: l.product, qty: l.qty, unit: l.unit || null, deviceIds: l.deviceIds, devices: l.devices, rollId: l.rollId, roll: l.roll, price: l.price })) })}
-          onLoad={(d) => { setCustomerId(d.customerId || ""); setAddVat(Boolean(d.addVat)); setCart(d.cart || []); setActive(null); }} />
+          getData={() => ({ customerId, addVat, cart: cart.map((l) => ({ product: l.product, qty: l.qty, unit: l.unit || null, deviceIds: l.deviceIds, devices: l.devices, price: l.price })) })}
+          onLoad={(d) => { setCustomerId(d.customerId || ""); setAddVat(Boolean(d.addVat)); setCart(plainYards(d.cart || [])); setActive(null); }} />
 
         <button type="button" className="pos2__pay" disabled={!cart.length} onClick={() => setPaying(true)} data-shortcut-save>
           <span>{t("ui.pos.payment")}</span><Icon name="arrow-right" />
@@ -361,11 +340,11 @@ function Register() {
         {products.loading && !products.data ? <Loading /> : (
           <div className="pos2__grid">
             {list.map((p) => (
-              <button key={p.id} type="button" className={"pcard" + (p.stock <= 0 ? " is-out" : "")} onClick={() => add(p)}>
-                {p.stock <= 0 && <span className="pcard__ribbon">{t("ui.pos.outRibbon")}</span>}
+              <button key={p.id} type="button" className={"pcard" + (freeOf(p) <= 0 ? " is-out" : "")} onClick={() => add(p)}>
+                {freeOf(p) <= 0 && <span className="pcard__ribbon">{t("ui.pos.outRibbon")}</span>}
                 <span className="pcard__img">{p.imagePath ? <img src={fileUrl(p.imagePath)} alt="" loading="lazy" /> : <Icon name="package" />}</span>
                 <strong className="pcard__name">{p.name}</strong>
-                <small className="pcard__qty">{fill(t("ui.pos.qtyLabel"), { qty: isRoll(p) ? yardText(p.stock) : qty(p.stock) })}</small>
+                <small className="pcard__qty">{fill(t("ui.pos.qtyLabel"), { qty: isRoll(p) ? yardText(freeOf(p)) : qty(p.stock) })}</small>
                 <span className="pcard__price">{isRoll(p) ? <>{m(fabricPrice(p, null, "yard", tier))}<small> / yd</small></> : m(tier === "wholesale" && p.wholesalePrice !== null && p.wholesalePrice !== undefined ? p.wholesalePrice : p.sellingPrice)}</span>
               </button>
             ))}
@@ -377,10 +356,6 @@ function Register() {
       {picking && (
         <DevicePicker product={picking} locationId="default" value={cart.find((l) => l.product.id === picking.id)?.deviceIds || []}
           onDone={(ids, devices) => { setDevices(picking, devices); setPicking(null); codeRef.current?.focus(); }} onClose={() => setPicking(null)} />
-      )}
-      {rollFor && (
-        <RollPicker product={rollFor} filter={(r) => !cart.some((l) => l.rollId === r.id)} lots={[...new Set(cart.filter((l) => l.product.id === rollFor.id && l.roll?.dyeLot).map((l) => l.roll.dyeLot))]} onClose={() => setRollFor(null)}
-          onDone={(ids, rolls) => { addRoll(rollFor, rolls[0]); setRollFor(null); codeRef.current?.focus(); }} />
       )}
       {camera && <CameraScanner onCode={onCameraCode} onClose={() => { setCamera(false); codeRef.current?.focus(); }} />}
 
@@ -737,12 +712,12 @@ function ScannedItem({ product: p, inCart, onAdd, onClose }) {
         {p.wholesalePrice !== null && <small>{t("ui.products.wholesalePrice")}: {m(isRoll(p) ? fabricPrice(p, null, "yard", "wholesale") : p.wholesalePrice)}</small>}
       </div>
       <div className="scan-mini__side">
-        <span className={"stock-pill" + (p.stock <= 0 ? " is-out" : p.stock <= p.minStock ? " is-low" : "")}>
-          {p.stock <= 0 ? t("ui.pos.outOfStock") : fill(t("ui.pos.inStock"), { qty: isRoll(p) ? yardText(p.stock) : qty(p.stock) })}
+        <span className={"stock-pill" + (freeOf(p) <= 0 ? " is-out" : p.stock <= p.minStock ? " is-low" : "")}>
+          {freeOf(p) <= 0 ? t("ui.pos.outOfStock") : fill(t("ui.pos.inStock"), { qty: isRoll(p) ? yardText(freeOf(p)) : qty(p.stock) })}
         </span>
         {inCart > 0 && <span className="scan-mini__incart"><Icon name="check" />{fill(t("ui.pos.inCart"), { qty: qty(inCart) })}</span>}
       </div>
-      <button type="button" className="btn btn--outline btn--sm" disabled={p.stock <= inCart} onClick={onAdd}><Icon name="plus" /><span>{t("ui.pos.addAnother")}</span></button>
+      <button type="button" className="btn btn--outline btn--sm" disabled={freeOf(p) <= inCart} onClick={onAdd}><Icon name="plus" /><span>{t("ui.pos.addAnother")}</span></button>
       <button type="button" className="icon-btn" onClick={onClose} aria-label={t("ui.common.close")}><Icon name="x" /></button>
     </article>
   );

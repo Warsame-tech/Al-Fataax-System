@@ -31,7 +31,7 @@ router.get("/", requirePerm("products.view"), ah(async (req, res) => {
   if (q) { where.push(`(d.serial_no LIKE ? OR d.imei1 LIKE ? OR d.imei2 LIKE ? OR ${productNameSql("p")} LIKE ?)`); params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
   if (id(req.query.productId)) { where.push("d.product_id = ?"); params.push(id(req.query.productId)); }
   if (typeof req.query.status === "string" && req.query.status) { where.push("d.status = ?"); params.push(text(req.query.status, 20)); }
-  const loc = req.query.location === "default" ? await defaultLocationId(pool, bid) : id(req.query.locationId);
+  const loc = req.query.location === "default" ? req.branch?.locationId || await defaultLocationId(pool, bid) : id(req.query.locationId);
   if (loc) { where.push("d.location_id = ?"); params.push(loc); }
   const [rows] = await pool.query(`${SELECT} WHERE ${where.join(" AND ")} ORDER BY d.id DESC LIMIT 300`, params);
   res.json({ devices: rows.map(shapeDevice) });
