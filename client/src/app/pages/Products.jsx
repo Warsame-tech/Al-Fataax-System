@@ -96,7 +96,7 @@ const metersOf = (yd, lockedCost) => {
 };
 
 /*
- * Fabric shops: a short product form, one list without section titles — name, category, type, colour, width, supplier,
+ * Fabric shops: a short product form, one list without section titles — name, category, brand, colour, width, supplier,
  * unit, prices and the stock alert. Everything else waits behind "More details" (it opens by itself when one of those
  * fields needs correcting). Sold from rolls: prices and lengths in yards.
  */
@@ -125,7 +125,7 @@ function FabricFields({ f, setF, set, yd, setYd, err, cat, L, suppliers, units, 
     <>
       <Field label={t("ui.common.name")} error={err.name}><input className="input" value={f.name} onChange={set("name")} placeholder={t("ui.products.namePh")} /></Field>
       {pick("category", asOptions(cat.categories), (v) => setF((x) => ({ ...x, category: v, subcategory: v === x.category ? x.subcategory : "" })))}
-      {pick("subcategory", asOptions(cat.subcategoriesOf(f.category)))}
+      {pick("brand", asOptions(cat.brands))}
       {pick("shade", colorOptions)}
       {plain(L("packSize"), "packSize", { placeholder: t("ui.products.widthPh") })}
       <Field label={t("ui.common.supplier")} error={err.supplierId}>

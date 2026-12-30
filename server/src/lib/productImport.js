@@ -154,6 +154,22 @@ export const cleanNumber = (v) => {
   return t.replace(/,/g, "");
 };
 
+/*
+ * Opening stock of a fabric sold from rolls (yards), rolls separated by ";":
+ *   "50" one roll of 50 yd · "SILK-01:50; SILK-02:45" rolls with their IDs · "3x40" three rolls of 40 yd
+ * A part that can't be read becomes a roll without a length, so the row is refused instead of guessed.
+ */
+export function readRollCell(raw) {
+  const rolls = [];
+  for (const part of String(raw || "").split(/[;\n]|,(?=[^,;:]*:)/).map((x) => x.trim()).filter(Boolean)) {
+    const m = part.match(/^(?:(.{1,40}?)\s*:\s*)?(?:(\d{1,3})\s*[x×*]\s*)?(\d+(?:[.,]\d+)?)\s*(?:yd|yds|yard|yards|yaard)?$/i);
+    const n = m?.[2] ? Number(m[2]) : 1;
+    if (!m || n < 1 || rolls.length + n > 200 || (m[1] && m[2])) { rolls.push({ code: part.slice(0, 40), verified: 0 }); continue; }
+    for (let i = 0; i < n; i++) rolls.push({ code: m[1] || "", verified: m[3].replace(",", ".") });
+  }
+  return rolls;
+}
+
 /** one row of the file → { body (product form fields), image, supplier, soldFromRolls } */
 export function rowToBody(row, mapping, fields) {
   const body = { costPrice: "" }, extra = { image: "", supplier: "" };   // no cost column: cost 0 (as an empty box on the form)
@@ -175,6 +191,10 @@ export function rowToBody(row, mapping, fields) {
     body[key] = f.number ? cleanNumber(raw) : raw;
   }
   if (extra.soldFromRolls) {
+    const openCol = Object.entries(mapping).find(([, k]) => k === "openingStock")?.[0];
+    const cell = openCol === undefined ? "" : String(row[Number(openCol)] ?? "").trim();
+    delete body.openingStock;
+    if (cell && !/^0+([.,]0+)?$/.test(cell)) body.opening = { rolls: readRollCell(cell), lengthUnit: "yard" };
     // fabric rolls: the file is in yards (prices per yard, stock alert in yards); the product keeps meters, as the form does
     const conv = (k, f) => { if (body[k] !== undefined && body[k] !== "" && Number.isFinite(Number(body[k]))) body[k] = String(Math.round(f(Number(body[k])) * 10000) / 10000); };
     if (body.sellingPrice) body.yardPrice = body.sellingPrice;
@@ -214,6 +234,7 @@ export function buildTemplate(profile, { lang = "en", categories = [], units = n
     ["3. Sawirka: geli sawir unugga (Insert → Pictures → Place in Cell), ama qor link (https://…, link Google Drive oo la wadaagay \"Anyone with the link\" waa shaqeynayaa), ama magaca faylka sawirka oo aad la soo dooran doonto marka aad soo dejinayso."],
     ["   Sida ugu fudud: sawir kasta u bixi barcode-ka alaabtiisa (tusaale \"737730.jpg\" alaabta barcode-keedu yahay 737730) ama magaceeda (\"Shampoo Cas.jpg\"), tiirka Sawirka banaan u daa, kadibna marka aad soo dejinayso dooro dhammaan sawirrada. Si toos ah ayay isugu xirmayaan."],
     ["4. Kaydka furitaanka: tirada aad hadda haysato (ikhtiyaari)."],
+    ...(profile.fabric ? [["   Dharka duubka laga iibiyo: qor duub kasta ID-giisa iyo dhererkiisa yaard ahaan, una dhexeysii \";\". Tusaale: SILK-01:50; SILK-02:45. Haddii aad qorto 50 oo keliya, waa hal duub oo 50 yaard ah."]] : []),
     ["5. Qaybaha iyo summadaha cusub si toos ah ayaa loo abuurayaa."],
     ["6. Kaydi faylka (.xlsx), kadibna Alaabta → Soo dejin & dhoofin → Soo deji alaab."]
   ] : [
@@ -223,6 +244,7 @@ export function buildTemplate(profile, { lang = "en", categories = [], units = n
     ["3. Photo: put a picture in the cell (Insert → Pictures → Place in Cell), or a web link (https://…; a Google Drive link shared as \"Anyone with the link\" works), or the file name of a photo you will choose when importing."],
     ["   Easiest: name each photo after its product's barcode (for example \"737730.jpg\" for the product with barcode 737730) or its name (\"Red Shampoo.jpg\"), leave the Photo column empty, and choose all the photos when importing. They are matched automatically."],
     ["4. Opening stock: the quantity you have now (optional)."],
+    ...(profile.fabric ? [["   Fabrics sold from rolls: write each roll's ID and its length in yards, with \";\" between rolls. Example: SILK-01:50; SILK-02:45. Only 50 means one roll of 50 yards."]] : []),
     ["5. New categories and brands are created automatically."],
     ["6. Save the file (.xlsx), then Products → Import & export → Import products."]
   ];

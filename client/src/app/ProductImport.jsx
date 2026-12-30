@@ -158,7 +158,7 @@ export default function ProductImport({ onClose, onDone }) {
       const errs = Object.entries(p.errors || {});
       if (!errs.length) out.push(errText({ code: p.code, data }));
       for (const [field, code] of errs) {
-        const key = field === "openingQty" || field === "devices" ? "openingStock" : field.split(".")[0];
+        const key = field === "openingQty" || field === "devices" || field.startsWith("rolls") ? "openingStock" : field.split(".")[0];
         let msg = errText({ code, data });
         if (p.data?.usedBy && ["duplicate", "barcodeTaken"].includes(code)) msg = `${t("ui.imp.usedBy")} ${p.data.usedBy}`;
         out.push(`${label(key)}: ${msg}`);
