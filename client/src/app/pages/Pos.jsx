@@ -10,7 +10,7 @@ import { VAT_RATE, vatOf } from "../vat.js";
 import { useDraft, DraftBar } from "../Drafts.jsx";
 import { unitsOf, unitsPer, packPrice } from "../packaging.js";
 import { DevicePicker, deviceText } from "../Devices.jsx";
-import { isRoll, YARD, RollPicker, lengthText, fabricPrice, rollAvailable } from "../Fabric.jsx";
+import { isRoll, YARD, RollPicker, lengthText, fabricPrice, rollAvailable, yardText } from "../Fabric.jsx";
 import { ShiftBanner } from "../Shifts.jsx";
 import { canChangePrice, isBelowMin } from "../pricing.js";
 
@@ -18,7 +18,7 @@ import { canChangePrice, isBelowMin } from "../pricing.js";
 const tracked = (p) => ["serial", "imei", "serial_imei"].includes(p?.tracking);
 
 /* A cart line may be sold in a pack of the product (pharmacy: box, strip…); stock is counted in base units.
- * Fabric sold from rolls: a line per roll, sold by the meter, the yard or the whole roll (never more than the roll has). */
+ * Fabric sold from rolls: a line per roll, sold by the yard, the meter or the whole roll (never more than the roll has). */
 const rollPer = (l) => (l.unit === "yard" ? YARD : l.unit === "roll" ? l.roll?.remaining || 1 : 1);
 const r4 = (v) => Math.round(Number(v) * 10000) / 10000;
 const perOf = (l) => (isRoll(l.product) ? rollPer(l) : l.unit ? unitsPer(l.product, l.unit) || 1 : 1);
@@ -39,7 +39,7 @@ const saleItems = (cart) => cart.map((l) => ({ productId: l.product.id, qty: l.q
   ...(l.rollId ? { rollId: l.rollId } : {}), ...(hasOwnPrice(l) ? { unitPrice: Number(l.price) } : {}) }));
 const maxOf = (l) => Math.floor(((isRoll(l.product) ? rollAvailable(l.roll) : l.product.stock) / perOf(l)) * 10000 + 1e-6) / 10000;
 const keyOf = (l) => (l.rollId ? `${l.product.id}:${l.rollId}` : String(l.product.id));
-const ROLL_UNITS = ["meter", "yard", "roll"];
+const ROLL_UNITS = ["yard", "meter", "roll"];
 
 export default function Pos() {
   const { t } = useLanguage();
@@ -122,11 +122,12 @@ function Register() {
     setPulse((n) => n + 1);
     return true;
   };
-  /* fabric: a roll chosen (picker or scanned roll ID) becomes its own line, starting at 1 m */
+  /* fabric: a roll chosen (picker or scanned roll ID) becomes its own line, starting at 1 yard */
   const [rollFor, setRollFor] = useState(null);
+  const startLine = (l) => ({ ...l, qty: Math.min(1, maxOf(l)) });
   const addRoll = (p, roll) => {
     const key = `${p.id}:${roll.id}`;
-    setCart((c) => (c.some((l) => keyOf(l) === key) ? c : [...c, { product: p, rollId: roll.id, roll, qty: Math.min(1, rollAvailable(roll)), unit: null }]));
+    setCart((c) => (c.some((l) => keyOf(l) === key) ? c : [...c, startLine({ product: p, rollId: roll.id, roll, unit: "yard" })]));
     setActive(key); setPulse((x) => x + 1); setNotice(null);
   };
   const setQty = (key, v) => setCart((c) => c.map((l) => (keyOf(l) === key ? { ...l, qty: Math.max(0, Math.min(Number(v) || 0, maxOf(l))) } : l)).filter((l) => l.qty > 0));
@@ -364,8 +365,8 @@ function Register() {
                 {p.stock <= 0 && <span className="pcard__ribbon">{t("ui.pos.outRibbon")}</span>}
                 <span className="pcard__img">{p.imagePath ? <img src={fileUrl(p.imagePath)} alt="" loading="lazy" /> : <Icon name="package" />}</span>
                 <strong className="pcard__name">{p.name}</strong>
-                <small className="pcard__qty">{fill(t("ui.pos.qtyLabel"), { qty: qty(p.stock) })}</small>
-                <span className="pcard__price">{m(tier === "wholesale" && p.wholesalePrice !== null && p.wholesalePrice !== undefined ? p.wholesalePrice : p.sellingPrice)}</span>
+                <small className="pcard__qty">{fill(t("ui.pos.qtyLabel"), { qty: isRoll(p) ? yardText(p.stock) : qty(p.stock) })}</small>
+                <span className="pcard__price">{isRoll(p) ? <>{m(fabricPrice(p, null, "yard", tier))}<small> / yd</small></> : m(tier === "wholesale" && p.wholesalePrice !== null && p.wholesalePrice !== undefined ? p.wholesalePrice : p.sellingPrice)}</span>
               </button>
             ))}
             {list.length === 0 && <EmptyState icon="package" text={t("ui.common.noResults")} />}
@@ -732,12 +733,12 @@ function ScannedItem({ product: p, inCart, onAdd, onClose }) {
         {codes && <small className="scan-mini__codes">{codes}</small>}
       </div>
       <div className="scan-mini__price">
-        <strong>{m(p.sellingPrice)}<small> / {p.unit}</small></strong>
-        {p.wholesalePrice !== null && <small>{t("ui.products.wholesalePrice")}: {m(p.wholesalePrice)}</small>}
+        <strong>{m(isRoll(p) ? fabricPrice(p, null, "yard") : p.sellingPrice)}<small> / {isRoll(p) ? "yd" : p.unit}</small></strong>
+        {p.wholesalePrice !== null && <small>{t("ui.products.wholesalePrice")}: {m(isRoll(p) ? fabricPrice(p, null, "yard", "wholesale") : p.wholesalePrice)}</small>}
       </div>
       <div className="scan-mini__side">
         <span className={"stock-pill" + (p.stock <= 0 ? " is-out" : p.stock <= p.minStock ? " is-low" : "")}>
-          {p.stock <= 0 ? t("ui.pos.outOfStock") : fill(t("ui.pos.inStock"), { qty: qty(p.stock) })}
+          {p.stock <= 0 ? t("ui.pos.outOfStock") : fill(t("ui.pos.inStock"), { qty: isRoll(p) ? yardText(p.stock) : qty(p.stock) })}
         </span>
         {inCart > 0 && <span className="scan-mini__incart"><Icon name="check" />{fill(t("ui.pos.inCart"), { qty: qty(inCart) })}</span>}
       </div>

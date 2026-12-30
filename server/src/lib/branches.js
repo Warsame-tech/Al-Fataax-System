@@ -7,7 +7,8 @@
  *   staff assigned to a branch (business_user_roles.branch_id) — always that branch;
  *   others (owner, head office) — the branch chosen in the app (X-Branch header), or all branches: lists and reports
  *   then show every branch (consolidated) and new records go to the main branch.
- *   req.branch = { id (for new records), filterId (null = all), fixed, locationId (selling location), mainId, list }
+ *   req.branch = { id (for new records), filterId (null = all), fixed, locationId (selling location), mainId, list,
+ *     only (branch ids of staff tied to branches; null = may work in every branch) }
  */
 import { defaultLocationId } from "./stock.js";
 import { withTx, ensureOwned } from "./http.js";
@@ -42,7 +43,7 @@ export async function resolveBranch(db, businessId, fixedId, chosen, allowed = n
     if (mine.length) {
       const main = all.find((b) => b.is_main) || all[0];
       const at = mine.find((b) => b.id === Number(chosen)) || mine.find((b) => b.id === Number(fixedId)) || mine[0];
-      return { id: at.id, filterId: at.id, fixed: mine.length === 1, locationId: at.sell_location_id || null, mainId: main.id,
+      return { id: at.id, filterId: at.id, fixed: mine.length === 1, only: mine.map((b) => b.id), locationId: at.sell_location_id || null, mainId: main.id,
         list: mine.map((b) => ({ id: b.id, name: b.name, isMain: Boolean(b.is_main) })) };
     }
   }
@@ -52,12 +53,16 @@ export async function resolveBranch(db, businessId, fixedId, chosen, allowed = n
   const fixed = fixedId ? pick(fixedId) || list.find((b) => b.id === Number(fixedId)) : null;
   const cur = fixed || (chosen ? pick(chosen) : null);
   const at = cur || main;
-  return { id: at.id, filterId: cur ? cur.id : null, fixed: Boolean(fixed), locationId: at.sell_location_id || null, mainId: main.id,
+  return { id: at.id, filterId: cur ? cur.id : null, fixed: Boolean(fixed), only: fixed ? [fixed.id] : null, locationId: at.sell_location_id || null, mainId: main.id,
     list: list.filter((b) => b.is_active).map((b) => ({ id: b.id, name: b.name, isMain: Boolean(b.is_main) })) };
 }
 
 /** " AND x.branch_id = 5" when the request looks at one branch (an integer from the server, safe inline), else "". */
 export const branchSql = (req) => (alias = "") => (req.branch?.filterId ? ` AND ${alias ? `${alias}.` : ""}branch_id = ${Number(req.branch.filterId)}` : "");
+
+/** " AND l.branch_id …" for stock locations: a location without a branch belongs to the main branch. ids: one id or a list; null = no limit. */
+export const locationSql = (req, ids, alias = "l") => (ids === null || ids === undefined ? "" :
+  ` AND COALESCE(${alias}.branch_id, ${Number(req.branch?.mainId) || 0}) IN (${[].concat(ids).map(Number).join(", ") || 0})`);
 
 /** The selling location of a branch (its own stock), or the business's default location. */
 export async function branchLocation(db, businessId, branchId) {

@@ -1,11 +1,13 @@
 /*
  * Business roles stored in the database (Staff & roles → Roles).
- * Each business starts with Manager, Cashier and Stockkeeper (from DEFAULT_ROLES);
+ * Each business starts with Manager, Cashier and Stockkeeper (DEFAULT_ROLES); a fabric business with Branch Manager,
+ * Salesperson, Inventory Officer and Accountant (FABRIC_ROLES);
  * existing staff with those old fixed roles are linked to them automatically.
  */
 import { pool } from "../config/db.js";
 import { sp } from "./procs.js";
-import { DEFAULT_ROLES, normalizePermissions } from "./permissions.js";
+import { startingRoles, normalizePermissions } from "./permissions.js";
+import { profileFor } from "./businessProfiles.js";
 
 export function parsePermissions(json) {
   try { return normalizePermissions(JSON.parse(json || "[]")); } catch { return []; }
@@ -15,7 +17,8 @@ export function parsePermissions(json) {
 export async function ensureDefaultRoles(bid, db = pool) {
   const [[has]] = await db.query("SELECT COUNT(*) n FROM roles WHERE business_id = ?", [bid]);
   if (!has.n) {
-    for (const r of DEFAULT_ROLES) await sp(db, "sp_role_create", [bid, r.name, r.description, JSON.stringify(r.permissions), r.key, 1]);
+    const [[b]] = await db.query("SELECT business_type FROM businesses WHERE id = ?", [bid]);
+    for (const r of startingRoles(profileFor(b?.business_type))) await sp(db, "sp_role_create", [bid, r.name, r.description, JSON.stringify(r.permissions), r.key, 1]);
   }
   await sp(db, "sp_roles_link_templates", [bid]);
 }

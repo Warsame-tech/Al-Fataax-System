@@ -5,6 +5,7 @@ import { defaultLocationId } from "../lib/stock.js";
 import { profileFor } from "../lib/businessProfiles.js";
 import { startBatchTracking } from "../lib/batches.js";
 import { CASH_METHOD_NAME, addDefaultWallets } from "../lib/paymentDefaults.js";
+import { DEFAULT_ROLES, FABRIC_ROLES, normalizePermissions } from "../lib/permissions.js";
 
 const STOCK_PERMS_ADD_EDIT = ["stock.view", "stock.add"];
 const STOCK_PERMS_MANAGER = ["stock.view", "stock.add", "stock.adjust", "stock.transfer", "stock.locations"];
@@ -137,6 +138,30 @@ export const DATA_STEPS = [
         await db.query("UPDATE payment_methods SET name = ? WHERE business_id = ? AND kind = 'cash' AND name = 'Cash' AND (number IS NULL OR number = '')", [CASH_METHOD_NAME, b.id]);
         await db.query("UPDATE payment_methods SET is_active = 0 WHERE business_id = ? AND kind = 'mobile_money' AND name = 'Mobile money' AND (number IS NULL OR number = '')", [b.id]);
         await addDefaultWallets(db, b.id);
+      }
+    }
+  },
+  {
+    // Fabric businesses: Branch Manager, Salesperson, Inventory Officer and Accountant. A usual starting role nobody uses
+    // and nobody changed becomes the fabric one; a role in use or changed is left alone and the fabric role is added next to it.
+    name: "fabric_roles_v1",
+    async run(db) {
+      const [businesses] = await db.query("SELECT id, business_type FROM businesses");
+      for (const b of businesses.filter((x) => profileFor(x.business_type).fabric)) {
+        const [roles] = await db.query("SELECT r.*, (SELECT COUNT(*) FROM business_user_roles u WHERE u.role_id = r.id) used FROM roles r WHERE r.business_id = ?", [b.id]);
+        if (!roles.length) continue;   // made on first use, already with the fabric roles
+        for (const f of FABRIC_ROLES) {
+          if (roles.some((r) => r.name.toLowerCase() === f.name.toLowerCase())) continue;
+          const std = DEFAULT_ROLES.find((d) => d.key === f.key);
+          let perms = [];
+          const old = roles.find((r) => r.template_key === f.key && r.name === std?.name);
+          try { perms = normalizePermissions(JSON.parse(old?.permissions || "[]")); } catch { /* left alone */ }
+          if (old && !Number(old.used) && perms.join() === std.permissions.join()) {
+            await db.query("UPDATE roles SET name = ?, description = ?, permissions = ? WHERE id = ?", [f.name, f.description, JSON.stringify(f.permissions), old.id]);
+          } else {
+            await db.query("INSERT INTO roles (business_id, name, description, permissions, template_key) VALUES (?, ?, ?, ?, ?)", [b.id, f.name, f.description, JSON.stringify(f.permissions), old ? null : f.key]);
+          }
+        }
       }
     }
   },

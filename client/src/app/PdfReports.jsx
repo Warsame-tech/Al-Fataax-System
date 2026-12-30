@@ -15,10 +15,10 @@ import { buildReportPdf, imageData } from "./reportPdf.js";
  * Every report: preview here, download as PDF, or print. The list only holds what this user may see.
  * Other screens open a report directly: /app/m/pdfReports?report=product_details&product=12
  */
-const GROUP_ORDER = ["customers", "suppliers", "products", "documents", "business", "sales", "purchasing", "finance", "branches"];
-const GROUP_ICON = { customers: "users", suppliers: "store", products: "package", documents: "receipt", business: "chart-line", sales: "cart", purchasing: "truck", finance: "landmark", branches: "branch" };
+const GROUP_ORDER = ["customers", "suppliers", "products", "rolls", "documents", "business", "sales", "purchasing", "finance", "branches"];
+const GROUP_ICON = { customers: "users", suppliers: "store", products: "package", rolls: "roll", documents: "receipt", business: "chart-line", sales: "cart", purchasing: "truck", finance: "landmark", branches: "branch" };
 // the same colours as the matching dashboard buttons
-const GROUP_COLOR = { customers: "#1f9d61", suppliers: "#7c3aed", products: "#d97706", documents: "#2c3494", business: "#f97316", sales: "#2373f4", purchasing: "#ea580c", finance: "#dc2626", branches: "#0f766e" };
+const GROUP_COLOR = { customers: "#1f9d61", suppliers: "#7c3aed", products: "#d97706", rolls: "#0f766e", documents: "#2c3494", business: "#f97316", sales: "#2373f4", purchasing: "#ea580c", finance: "#dc2626", branches: "#0f766e" };
 /* a symbol for each report card, from what the report is about */
 function reportIcon(key, group) {
   if (/statement|ledger|trial|journal/.test(key)) return "receipt";
@@ -130,6 +130,7 @@ function ReportRunner({ rep, branches, initial }) {
   const { t, lang, labelOf, fmt, L } = useReportText();
   const { business } = useAuth();
   const errText = useErrorText();
+  const toExcel = useReportExport();
   const needs = (f) => rep.filters.includes(f);
   const [preset, setPreset] = useState(initial.from ? "custom" : "month");
   const [f, setF] = useState({ ...presetRange("month"), granularity: "day", limit: "20", ...initial });
@@ -137,7 +138,13 @@ function ReportRunner({ rep, branches, initial }) {
   const [state, setState] = useState({ busy: null, error: null });
   const required = ["customer", "supplier", "product", "invoice", "purchase", "account"].filter(needs).concat(rep.key === "branch_report" ? ["branch"] : []);
   const ready = required.every((k) => f[k]);
-  const query = () => new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([k, v]) => v && (needs(k) || ["from", "to"].includes(k) && (needs("from") || needs("to")))))).toString();
+  const query = () => new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([k, v]) => v && (needs(k) || (k === "product" && needs("productOpt")) || ["from", "to"].includes(k) && (needs("from") || needs("to")))))).toString();
+  // Excel: the same report and filters, as a file Excel opens
+  const excel = async () => {
+    setState({ busy: "excel", error: null });
+    try { await toExcel(rep.key, Object.fromEntries(new URLSearchParams(query())), "excel"); setState({ busy: null, error: null }); }
+    catch (err) { setState({ busy: null, error: errText(err) }); }
+  };
   const load = async () => { const r = await apiRequest(`/api/pdf-reports/${rep.key}?${query()}`); setData(r); return r; };
   const run = async (what) => {
     setState({ busy: what, error: null });
@@ -165,6 +172,7 @@ function ReportRunner({ rep, branches, initial }) {
       </h2>
       <div className="rpt-filters">
         {["customer", "supplier", "product", "invoice", "purchase", "account"].filter(needs).map((k) => <Picker key={k} kind={k} value={f[k]} onChange={set(k)} />)}
+        {needs("productOpt") && <OptionSelect kind="product" label={L("filter.product")} value={f.product} onChange={set("product")} />}
         {(needs("from") || needs("to")) && (
           <label className="rpt-field"><span>{L("filter.period")}</span>
             <span className="rpt-period">
@@ -197,6 +205,7 @@ function ReportRunner({ rep, branches, initial }) {
       <div className="rpt-actions">
         <button type="button" className="btn btn--outline" disabled={!ready || !!state.busy} onClick={() => run("preview")}><Icon name="eye" /><span>{L("preview")}</span></button>
         <button type="button" className="btn btn--primary" disabled={!ready || !!state.busy} onClick={() => run("pdf")}><Icon name="download" /><span>{state.busy === "pdf" ? L("making") : L("download")}</span></button>
+        <button type="button" className="btn btn--outline" disabled={!ready || !!state.busy} onClick={excel}><Icon name="grid" /><span>{L("excel")}</span></button>
         <button type="button" className="link-btn" disabled={!ready || !!state.busy} onClick={() => run("print")}><Icon name="printer" /> {L("print")}</button>
         {!ready && <small className="muted">{L("chooseFirst")}</small>}
       </div>

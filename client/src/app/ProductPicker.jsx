@@ -5,6 +5,7 @@ import { apiRequest, fileUrl } from "../services/api.js";
 import { useMoney } from "./ui.jsx";
 import { fill, qty } from "./format.js";
 import CameraScanner from "./CameraScanner.jsx";
+import { isRoll, fabricPrice, yardText } from "./Fabric.jsx";
 
 /*
  * Find a product by typing (name / SKU / barcode), a USB barcode scanner (types the code + Enter)
@@ -82,7 +83,7 @@ export default function ProductPicker({ onPick, onUnknown, placeholder, autoFocu
               <button type="button" onClick={() => pick(p)}>
                 <span className="picker__thumb">{p.imagePath ? <img src={fileUrl(p.imagePath)} alt="" /> : <Icon name="package" />}</span>
                 <span className="picker__text"><strong>{p.name}</strong><small>{[p.barcode, p.sku].filter(Boolean).join(" · ")}</small></span>
-                <span className="picker__meta">{m(p.sellingPrice)}<small>{fill(t("ui.pos.inStock"), { qty: qty(p.stock) })}</small></span>
+                <span className="picker__meta">{isRoll(p) ? `${m(fabricPrice(p, null, "yard"))} / yd` : m(p.sellingPrice)}<small>{fill(t("ui.pos.inStock"), { qty: isRoll(p) ? yardText(p.stock) : qty(p.stock) })}</small></span>
               </button>
             </li>
           ))}
@@ -101,8 +102,8 @@ export function FoundCard({ product: p, stockLabel, children, onClear }) {
   if (!p) return null;
   const facts = [
     [t("ui.products.barcode"), p.barcode], [t("ui.products.sku"), p.sku], [t("ui.products.brand"), p.brand],
-    [t("ui.common.category"), [p.category, p.subcategory].filter(Boolean).join(" › ")], [t("ui.products.unit"), p.unit],
-    [t("ui.products.sellingPrice"), m(p.sellingPrice)]
+    [t("ui.common.category"), [p.category, p.subcategory].filter(Boolean).join(" › ")], [t("ui.products.unit"), isRoll(p) ? "yd" : p.unit],
+    [t("ui.products.sellingPrice"), isRoll(p) ? `${m(fabricPrice(p, null, "yard"))} / yd` : m(p.sellingPrice)]
   ].filter(([, v]) => v);
   return (
     <article className="found-card" aria-live="polite">

@@ -24,6 +24,15 @@ export function toMeters(value, unit) {
 /** meters → yards (for display), 4 decimals */
 export const toYards = (m) => toNumber((units(m) * SCALE + units(YARD) / 2n) / units(YARD));
 const q4 = (v) => Math.round(Number(v) * 10000) / 10000;
+/** a length as people read it: "49.213 yd" (3 decimals) */
+export const yardText = (m) => `${Math.round((Number(m) / Number(YARD)) * 1000) / 1000} yd`;
+/**
+ * A length typed in yards never lands exactly on a roll kept in meters (49.213 yd = 45.0004 m). When it is within half a
+ * millimeter of what is there, it means "all of it": the exact length is used, so no invisible rest stays on the roll
+ * and the last cut is never refused.
+ */
+export const snapLength = (meters, whole) => (whole > 0 && Math.abs(Number(meters) - Number(whole)) <= 0.00051 ? q4(whole) : meters);
+export const freeLength = (r) => q4(Number(r.remaining) - Number(r.reserved || 0));
 
 /* next automatic roll ID: the highest number used with this prefix + 1 (never repeats, even after removals) */
 async function nextRollCode(conn, businessId, prefix) {
@@ -86,7 +95,7 @@ export async function addRolls(conn, { businessId, product, locationId, rolls, p
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?)`,
       [businessId, product.id, code, supplierId, purchaseId, r.declared, r.verified, r.verified, purchaseId ? costPerMeter : r.costPerMeter ?? costPerMeter, r.dyeLot || null, locationId, source]);
     await event(conn, x.insertId, { event: "received", change: r.verified, remaining: r.verified, refType, refId, locationId, userId,
-      note: r.declared !== r.verified ? `declared ${r.declared} m, verified ${r.verified} m` : null });
+      note: r.declared !== r.verified ? `declared ${yardText(r.declared)}, verified ${yardText(r.verified)}` : null });
     ids.push(x.insertId);
   }
   return ids;
@@ -202,6 +211,7 @@ export async function returnLength(conn, { businessId, refType, refId, itemId, m
   if (!cuts.length) throw badRequest({ itemId: "rollNotFound" });
   const c = cuts[0];
   const left = q4(Math.abs(Number(c.length_change)) - await returnedFrom(conn, businessId, refType, refId, c.roll_id, c.item_id));
+  meters = snapLength(meters, left);
   if (meters > left + 0.00005) throw new HttpError(409, "returnTooLong", null, { available: left });
   return { pieceId: await returnPiece(conn, { businessId, cut: c, meters, refType, refId, locationId, userId, note }), meters };
 }

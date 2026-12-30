@@ -277,7 +277,13 @@ const translations = {
         balanceHint: "Current balance",
         receivables: "Customers owe you",
         payables: "You owe suppliers",
-        openHint: "All open balances"
+        openHint: "All open balances",
+        purchases: "Total purchases",
+        purchasesHint: "{n} purchases",
+        expenses: "Expenses",
+        expensesHint: "Rent, salaries, transport and others",
+        rolls: "Rolls in stock",
+        yards: "Yards left"
       },
       quick: {
         title: "Quick actions",
@@ -314,11 +320,15 @@ const translations = {
         figures: "Sales & profit",
         balances: "Balances right now",
         lowStock: "Low-stock alerts",
-        best: "Best-selling products"
+        best: "Best-selling products",
+        rolls: "Fabric rolls in stock",
+        leastRolls: "Rolls with the least left",
+        allRolls: "See all rolls"
       },
       empty: {
         recent: "No activity yet. Sales, invoices, purchases and expenses will appear here.",
         lowStock: "No low-stock products.",
+        rolls: "No rolls in stock yet.",
         best: "No sales in this period yet.",
         start: "Welcome to Faatix! Start by adding your products, then make your first sale."
       },
@@ -331,6 +341,7 @@ const translations = {
       },
       stock: {
         left: "{qty} {unit} left",
+        ofLeft: "{left} left of {of}",
         out: "Out of stock",
         min: "Minimum {min}"
       },
@@ -751,7 +762,13 @@ const translations = {
         balanceHint: "Haraaga hadda",
         receivables: "Macaamiisha ayaa kugu leh",
         payables: "Alaab-qeybiyeyaasha ayaad ku leedahay",
-        openHint: "Dhammaan haraaga furan"
+        openHint: "Dhammaan haraaga furan",
+        purchases: "Wadarta iibsiga",
+        purchasesHint: "{n} iibsi",
+        expenses: "Kharashyada",
+        expensesHint: "Kiro, mushahar, gaadiid iyo kuwo kale",
+        rolls: "Duubabka kaydka ku jira",
+        yards: "Yaardka haray"
       },
       quick: {
         title: "Ficillo degdeg ah",
@@ -788,11 +805,15 @@ const translations = {
         figures: "Iibka & faa'iidada",
         balances: "Haraaga hadda",
         lowStock: "Digniinta kaydka yar",
-        best: "Alaabta ugu iibka badan"
+        best: "Alaabta ugu iibka badan",
+        rolls: "Duubabka dharka ee kaydka",
+        leastRolls: "Duubabka ugu yar inta ka hartay",
+        allRolls: "Eeg dhammaan duubabka"
       },
       empty: {
         recent: "Weli dhaqdhaqaaq ma jiro. Iibka, qaansheegyada, iibsiga iyo kharashyada halkan ayay ka muuqan doonaan.",
         lowStock: "Ma jiro alaab kaydkeedu yar yahay.",
+        rolls: "Weli duubab kayd kuma jiraan.",
         best: "Muddadan weli iib ma jiro.",
         start: "Ku soo dhawoow Faatix! Ku bilow inaad alaabtaada geliso, kadibna samee iibkaaga ugu horreeya."
       },
@@ -805,6 +826,7 @@ const translations = {
       },
       stock: {
         left: "{qty} {unit} ayaa haray",
+        ofLeft: "{left} ayaa ka haray {of}",
         out: "Kaydka waa dhammaaday",
         min: "Ugu yaraan {min}"
       },

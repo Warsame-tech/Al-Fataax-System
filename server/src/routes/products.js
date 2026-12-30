@@ -209,11 +209,11 @@ router.get("/", requirePerm("products.view"), ah(async (req, res) => {
   let summary;
   if (paged) {
     const [[c]] = await pool.query(
-      `SELECT COUNT(*) n, COALESCE(SUM(p.stock_qty), 0) units, COALESCE(SUM(p.stock_qty * p.cost_price), 0) value
+      `SELECT COUNT(*) n, COALESCE(SUM(IF(p.tracking = 'roll', p.stock_qty / 0.9144, p.stock_qty)), 0) units, COALESCE(SUM(p.stock_qty * p.cost_price), 0) value
          FROM products p LEFT JOIN brands b ON b.id = p.brand_id AND b.business_id = p.business_id
          LEFT JOIN categories c ON c.id = p.category_id AND c.business_id = p.business_id WHERE ${where.join(" AND ")}`, params);
     total = Number(c.n);
-    summary = { count: total, units: num(c.units), stockValue: can(req.user, "costs.view") ? Math.round(num(c.value) * 10000) / 10000 : null };
+    summary = { count: total, units: Math.round(num(c.units) * 1000) / 1000, stockValue: can(req.user, "costs.view") ? Math.round(num(c.value) * 10000) / 10000 : null };
   }
   const rates = req.business.profile.jewelry ? await currentRates(pool, bid) : null;
   res.json({ products: rows.map((p) => shape(p, rates, req.user)), total, summary, page: paged ? page : 1, pageSize: paged ? pageSize : rows.length });
@@ -484,7 +484,8 @@ function changesOf(old, d) {
 }
 
 /* Opening stock sent with a new product: "opening" = JSON { locationId?, qty, batchNo?, expiryDate?, devices?, rolls?, lengthUnit? }
- * (or the older plain "openingStock" quantity). null when there is nothing to record. */
+ * (or the older plain "openingStock" quantity). null when there is nothing to record.
+ * Fabric: with no location given, the rolls go to the branch the user works in (each branch has its own stock). */
 function readOpening(body, d) {
   let o = null;
   if (typeof body.opening === "string" && body.opening.trim()) {
@@ -501,7 +502,7 @@ function readOpening(body, d) {
  * A new product, the same rules wherever it comes from (the Add product form, the product import):
  *   prepareProduct(ctx, body)               checks the fields (throws a 400 with the field errors) → prepared data
  *   insertProduct(conn, ctx, prep, image)   codes check, insert, barcodes, fabric, food, opening stock, audit → id
- * ctx = { business, user, ip }.
+ * ctx = { business, user, ip, locationId? } (locationId: the stock location of the branch the user works in).
  */
 export function prepareProduct(ctx, body) {
   const profile = ctx.business.profile;
@@ -543,7 +544,7 @@ export async function insertProduct(conn, ctx, { d, fabric, opening }, image = n
   // A product can exist with zero stock. Opening stock entered on the form is saved with it (same rules as Stock → Opening stock).
   if (opening) {
     const products = await lockProducts(conn, bid, [r.insertId]);
-    await recordOpening(conn, { businessId: bid, userId: ctx.user.id, ip: ctx.ip, product: products.get(r.insertId), b: opening, qtyField: "openingQty" });
+    await recordOpening(conn, { businessId: bid, userId: ctx.user.id, ip: ctx.ip, product: products.get(r.insertId), b: ctx.business.profile.fabric && !opening.locationId ? { ...opening, locationId: ctx.locationId } : opening, qtyField: "openingQty" });
   }
   await audit(conn, { businessId: bid, userId: ctx.user.id, action: "product.created", entity: "product", entityId: r.insertId,
     meta: { costPrice: d.costPrice, sellingPrice: d.sellingPrice, wholesalePrice: d.wholesalePrice, minPrice: d.minPrice, priceEdit: d.priceEdit, status: d.isActive ? "active" : "archived", ...auditMeta }, ip: ctx.ip });
@@ -552,7 +553,7 @@ export async function insertProduct(conn, ctx, { d, fabric, opening }, image = n
 
 /* POST /api/products (multipart; barcodes = JSON [{ barcode, label, qty }]; variantOf = product this is a variant of) */
 router.post("/", requirePerm("products.edit"), imageUpload.single("image"), ah(async (req, res) => {
-  const ctx = { business: req.business, user: req.user, ip: req.ip };
+  const ctx = { business: req.business, user: req.user, ip: req.ip, locationId: req.branch?.locationId };
   const prep = prepareProduct(ctx, req.body);
   const image = await imageFrom(req);
   try {

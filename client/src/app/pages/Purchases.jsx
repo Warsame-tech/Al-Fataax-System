@@ -12,7 +12,7 @@ import { useDraft, DraftBar } from "../Drafts.jsx";
 import { useProfile } from "../profile.js";
 import { BatchFields } from "./Stock.jsx";
 import { DeviceEntry, DevicePicker, deviceText } from "../Devices.jsx";
-import { isRoll, RollEntry, RollPicker, rollsPayload, rollsDeclared } from "../Fabric.jsx";
+import { isRoll, yd, yardText, RollEntry, RollPicker, rollsPayload, rollsDeclared } from "../Fabric.jsx";
 
 const tracked = (i) => ["serial", "imei", "serial_imei"].includes(i?.tracking);
 
@@ -126,7 +126,7 @@ function PurchaseDetail({ id, onClose }) {
                 <td>{i.name}
                   {(i.batchNo || i.expiryDate) && <small className="cell-sub">{[i.batchNo, i.expiryDate].filter(Boolean).join(" · ")}</small>}
                   {i.devices.length > 0 && <ul className="pos2__devices">{i.devices.map((x) => <li key={x.id}>{x.label} · {t(`ui.devices.status.${x.status}`)}</li>)}</ul>}
-                  {i.rolls?.length > 0 && <ul className="pos2__devices">{i.rolls.map((x) => <li key={x.id}>{x.code} · {fill(t("ui.fabric.rollLine"), { declared: qty(x.declared), verified: qty(x.verified), remaining: qty(x.remaining) })} · {t(`ui.fabric.status.${x.status}`)}</li>)}</ul>}
+                  {i.rolls?.length > 0 && <ul className="pos2__devices">{i.rolls.map((x) => <li key={x.id}>{x.code} · {fill(t("ui.fabric.rollLine"), { declared: qty(yd(x.declared)), verified: qty(yd(x.verified)), remaining: qty(yd(x.remaining)) })} · {t(`ui.fabric.status.${x.status}`)}</li>)}</ul>}
                 </td>
                 <td className="num">{qty(i.qty)} {i.unit || unitLabel(i.baseUnit)}{i.unit && <small className="cell-sub">= {qty(i.baseQty)} {unitLabel(i.baseUnit)}</small>}</td>
                 {showQty && <><td className="num">{qty(i.received)}</td><td className={"num" + (i.outstanding > 0 ? " is-neg" : "")}>{qty(i.outstanding)}</td><td className="num">{i.damaged ? qty(i.damaged) : "—"}</td><td className="num">{i.returned ? qty(i.returned) : "—"}</td></>}
@@ -257,7 +257,7 @@ function ReturnModal({ purchase, items, onClose, onDone }) {
                 {isRoll(i) ? (
                   <div>
                     <button type="button" className="btn btn--outline btn--sm" onClick={() => setPicking(k)}><Icon name="roll" /><span>{fill(t("ui.fabric.rollsChosen"), { n: lines[k].rollIds.length })}</span></button>
-                    {lines[k].rolls.length > 0 && <ul className="pos2__devices">{lines[k].rolls.map((x) => <li key={x.id}>{x.code} · {qty(x.remaining)} m</li>)}</ul>}
+                    {lines[k].rolls.length > 0 && <ul className="pos2__devices">{lines[k].rolls.map((x) => <li key={x.id}>{x.code} · {yardText(x.remaining)}</li>)}</ul>}
                   </div>
                 ) : isTracked ? (
                   <div>

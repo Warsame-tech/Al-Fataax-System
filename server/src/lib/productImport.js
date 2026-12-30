@@ -4,6 +4,7 @@ import net from "node:net";
 import http from "node:http";
 import https from "node:https";
 import { writeXlsx } from "./xlsx.js";
+import { YARD } from "./rolls.js";
 import { MAX_IMAGE_BYTES, imageType } from "./files.js";
 
 /*
@@ -84,7 +85,7 @@ const FABRIC = [
   F("modelNumber", "Quality / grade", "Tayada", ["quality", "grade", "qualitygrade", "modelnumber"]),
   F("genericName", "Composition", "Halabuurka", ["composition", "material", "content", "fibre", "fiber"]),
   F("supplier", "Supplier", "Alaab-qeybiyaha", ["supplier", "vendor", "suppliername"]),
-  F("soldFromRolls", "Sold from rolls", "Laga iibiyo duub", ["rolls", "soldfromrolls", "roll"], { list: "yesno" }),
+  F("soldFromRolls", "Sold from rolls (per yard)", "Laga iibiyo duub (yaardkiiba)", ["rolls", "soldfromrolls", "roll", "laga iibiyo duub"], { list: "yesno" }),
   F("shadeCode", "Shade code", "Koodhka midabka", ["shadecode", "colorcode", "colourcode"]),
   F("gsm", "GSM", "GSM", ["gsm", "weightgsm"], { number: true })
 ];
@@ -173,7 +174,15 @@ export function rowToBody(row, mapping, fields) {
     if (key === "unit") { const u = raw.toLowerCase(); body[key] = UNITS.find((x) => x === u) || { pieces: "pcs", piece: "pcs", pc: "pcs", each: "pcs", ea: "pcs", unit: "pcs", units: "pcs", l: "liter", litre: "liter", lt: "liter", kgs: "kg", grams: "g", gram: "g", m: "meter", metre: "meter", bottles: "bottle", boxes: "box", packs: "pack", cartons: "carton", pairs: "pair", rolls: "roll", yards: "yard", yd: "yard" }[u] || u; continue; }
     body[key] = f.number ? cleanNumber(raw) : raw;
   }
-  if (extra.soldFromRolls) { body.tracking = "roll"; body.unit = "meter"; }
+  if (extra.soldFromRolls) {
+    // fabric rolls: the file is in yards (prices per yard, stock alert in yards); the product keeps meters, as the form does
+    const conv = (k, f) => { if (body[k] !== undefined && body[k] !== "" && Number.isFinite(Number(body[k]))) body[k] = String(Math.round(f(Number(body[k])) * 10000) / 10000); };
+    if (body.sellingPrice) body.yardPrice = body.sellingPrice;
+    if (body.wholesalePrice) body.wholesaleYardPrice = body.wholesalePrice;
+    for (const k of ["costPrice", "sellingPrice", "wholesalePrice", "minPrice"]) conv(k, (v) => v / Number(YARD));
+    conv("minStock", (v) => v * Number(YARD));
+    body.tracking = "roll"; body.unit = "meter";
+  }
   return { body, ...extra };
 }
 

@@ -9,12 +9,12 @@ import ProductPicker, { FoundCard } from "../ProductPicker.jsx";
 import { useDraft, DraftBar } from "../Drafts.jsx";
 import { unitsOf, unitsPer, breakdown } from "../packaging.js";
 import { DeviceEntry, DevicePicker, deviceText } from "../Devices.jsx";
-import { isRoll, RollEntry, RollPicker, rollsPayload, rollsVerified } from "../Fabric.jsx";
+import { isRoll, RollEntry, RollPicker, rollsPayload, rollsVerified, rollAvailable, toMeters, yd, yardText, perYard, stockNumber, stockUnit, stockText } from "../Fabric.jsx";
 
 /* serial / IMEI products (electronics): new units need their numbers, units leaving are the exact devices */
 const tracked = (p) => ["serial", "imei", "serial_imei"].includes(p?.tracking);
 /* fabric sold from rolls: stock comes in as rolls (declared / verified length), moves as whole rolls, is corrected per roll */
-const NEW_ROLLS = { unit: "meter", rolls: [] };
+const NEW_ROLLS = { unit: "yard", rolls: [] };
 const lineUnits = (l) => (isRoll(l.product) ? rollsVerified(l.rolls) : baseQty(l.product, l.qty, l.unit));
 
 /* Packaged products (pharmacy) can be counted in a pack (carton, box…); stock is saved in base units. */
@@ -82,7 +82,9 @@ export default function Stock() {
 
 /* ---------- shared bits ---------- */
 const activeLocations = (api) => (api.data?.locations || []).filter((l) => l.isActive);
-const defaultLocation = (api) => activeLocations(api).find((l) => l.isDefault)?.id || activeLocations(api)[0]?.id || "";
+/* where this user may put stock in or take it out: every location, or (fabric, staff tied to a branch) their own branch's */
+const ownLocations = (api) => activeLocations(api).filter((l) => l.own !== false);
+const defaultLocation = (api) => { const own = ownLocations(api); return (own.find((l) => l.selling) || own.find((l) => l.isDefault) || own[0])?.id || ""; };
 
 function LocationSelect({ locationsApi, value, onChange, label, allowAll = false, error }) {
   const { t } = useLanguage();
@@ -90,7 +92,7 @@ function LocationSelect({ locationsApi, value, onChange, label, allowAll = false
     <Field label={label || t("ui.stock.location")} error={error}>
       <select className="input" value={value || ""} onChange={(e) => onChange(e.target.value)}>
         {allowAll && <option value="">{t("ui.stock.allLocations")}</option>}
-        {activeLocations(locationsApi).map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? ` · ${t("ui.stock.default")}` : ""}</option>)}
+        {(allowAll ? activeLocations : ownLocations)(locationsApi).map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? ` · ${t("ui.stock.default")}` : ""}</option>)}
       </select>
     </Field>
   );
@@ -186,11 +188,11 @@ function CurrentStock({ locationsApi, go }) {
                   <div><strong>{r.name}</strong><small className="cell-sub">{[r.sku, r.barcode].filter(Boolean).join(" · ")}</small></div>
                 </div></td>
                 <td>{r.location}</td>
-                <td className="num">{qty(r.qty)}</td>
-                <td className="num">{qty(r.available)}</td>
-                <td>{r.unit}</td>
+                <td className="num">{qty(stockNumber(r, r.qty))}</td>
+                <td className="num">{qty(stockNumber(r, r.available))}</td>
+                <td>{stockUnit(r)}</td>
                 <td><StatusPill status={r.status} /></td>
-                <td className="num">{qty(r.alertLevel)}<small className="cell-sub">{t(`ui.stock.alertFrom.${r.alertSource}`)}</small></td>
+                <td className="num">{qty(stockNumber(r, r.alertLevel))}<small className="cell-sub">{t(`ui.stock.alertFrom.${r.alertSource}`)}</small></td>
                 <td>{r.lastMovementAt ? date(r.lastMovementAt, lang, true) : "—"}</td>
                 <td className="row-actions">
                   {can("products.edit") && <button type="button" className="icon-btn" title={t("ui.stock.setAlert")} onClick={() => setEditing(r)}><Icon name="bell" /></button>}
@@ -209,17 +211,17 @@ function CurrentStock({ locationsApi, go }) {
 
 function AlertLevelForm({ row, onClose, onSaved }) {
   const { t } = useLanguage();
-  const [level, setLevel] = useState(row.alertSource === "location" ? String(row.alertLevel) : "");
+  const [level, setLevel] = useState(row.alertSource === "location" ? String(stockNumber(row, row.alertLevel)) : "");
   const sub = useSubmit();
   const save = async (e) => {
     e.preventDefault();
-    if (await sub.run(() => apiRequest("/api/stock/alert-level", { method: "PATCH", body: { productId: row.productId, locationId: row.locationId, alertLevel: level === "" ? null : level } }))) onSaved();
+    if (await sub.run(() => apiRequest("/api/stock/alert-level", { method: "PATCH", body: { productId: row.productId, locationId: row.locationId, alertLevel: level === "" ? null : isRoll(row) ? toMeters(level, "yard") : level } }))) onSaved();
   };
   return (
     <Modal title={`${t("ui.stock.setAlert")} · ${row.name}`} onClose={onClose}>
       <form onSubmit={save} className="form-grid">
         <p className="modal__help">{fill(t("ui.stock.alertHelp"), { location: row.location })}</p>
-        <Field label={`${t("ui.stock.alertLevel")} · ${row.location}`} error={sub.fieldErrors.alertLevel} hint={t("ui.stock.alertEmpty")}>
+        <Field label={`${t("ui.stock.alertLevel")}${isRoll(row) ? " (yd)" : ""} · ${row.location}`} error={sub.fieldErrors.alertLevel} hint={t("ui.stock.alertEmpty")}>
           <input className="input" type="number" min="0" step="any" value={level} onChange={(e) => setLevel(e.target.value)} />
         </Field>
         <FormError error={sub.formError} />
@@ -258,7 +260,7 @@ function AddStock({ locationsApi }) {
   };
   const setQty = (pid, v) => setLines((ls) => ls.map((l) => (l.product.id === pid ? { ...l, qty: v } : l)));
   const invalid = lines.filter((l) => !(lineUnits(l) > 0));
-  const totalUnits = r4(lines.reduce((s, l) => s + lineUnits(l), 0));
+  const totalUnits = r4(lines.reduce((s, l) => s + stockNumber(l.product, lineUnits(l)), 0));
 
   const save = async () => {
     const body = { ...f, locationId, supplierId: f.type === "purchase" ? f.supplierId || null : null,
@@ -304,8 +306,8 @@ function AddStock({ locationsApi }) {
             {lines.map((l) => (
               <li key={l.product.id} className={flash === l.product.id ? "is-flash" : ""}>
                 <span className="prod-thumb">{l.product.imagePath ? <img src={fileUrl(l.product.imagePath)} alt="" /> : <Icon name="package" />}</span>
-                <div className="stock-lines__name"><strong>{l.product.name}</strong><small>{[l.product.barcode, l.product.sku].filter(Boolean).join(" · ")} · {fill(t("ui.stock.totalNow"), { qty: qty(l.product.totalStock ?? l.product.stock), unit: l.product.unit })}</small></div>
-                {isRoll(l.product) ? <span className="muted">{qty(rollsVerified(l.rolls))} m</span> : <label className="stock-lines__qty">
+                <div className="stock-lines__name"><strong>{l.product.name}</strong><small>{[l.product.barcode, l.product.sku].filter(Boolean).join(" · ")} · {fill(t("ui.stock.totalNow"), { qty: qty(stockNumber(l.product, l.product.totalStock ?? l.product.stock)), unit: stockUnit(l.product) })}</small></div>
+                {isRoll(l.product) ? <span className="muted">{yardText(rollsVerified(l.rolls))}</span> : <label className="stock-lines__qty">
                   <input ref={(el) => { qtyRefs.current[l.product.id] = el; }} className={"input" + (l.qty !== "" && !(Number(l.qty) > 0) ? " has-error" : "")} type="number" min="0" step="any" value={l.qty} onChange={(e) => setQty(l.product.id, e.target.value)} placeholder="0" aria-label={t("ui.common.qty")} />
                   <UnitPicker product={l.product} value={l.unit} onChange={(unit) => setLines((ls) => ls.map((x) => (x.product.id === l.product.id ? { ...x, unit } : x)))} />
                 </label>}
@@ -344,7 +346,7 @@ function AddStock({ locationsApi }) {
         <Modal title={t("ui.stock.confirmAdd")} onClose={() => setConfirming(false)}>
           <div className="form-grid">
             <p className="modal__help">{fill(t("ui.stock.confirmAddHelp"), { location: locationName, type: t(`ui.stock.types.${f.type}`) })}</p>
-            <ul className="pay-list">{lines.map((l) => <li key={l.product.id}><strong>+{qty(lineUnits(l))} {l.product.unit}</strong>{isRoll(l.product) ? <small className="muted"> ({fill(t("ui.fabric.rollsCount"), { n: l.rolls.rolls.length })})</small> : null}{l.unit ? <small className="muted"> ({qty(l.qty)} {l.unit})</small> : null} · {l.product.name}{(l.batchNo || l.expiryDate) && <small className="muted"> · {[l.batchNo && `${t("ui.products.batchNo")} ${l.batchNo}`, l.expiryDate && `${t("ui.products.expiryDate")} ${l.expiryDate}`].filter(Boolean).join(" · ")}</small>}</li>)}</ul>
+            <ul className="pay-list">{lines.map((l) => <li key={l.product.id}><strong>+{stockText(l.product, lineUnits(l))}</strong>{isRoll(l.product) ? <small className="muted"> ({fill(t("ui.fabric.rollsCount"), { n: l.rolls.rolls.length })})</small> : null}{l.unit ? <small className="muted"> ({qty(l.qty)} {l.unit})</small> : null} · {l.product.name}{(l.batchNo || l.expiryDate) && <small className="muted"> · {[l.batchNo && `${t("ui.products.batchNo")} ${l.batchNo}`, l.expiryDate && `${t("ui.products.expiryDate")} ${l.expiryDate}`].filter(Boolean).join(" · ")}</small>}</li>)}</ul>
             <div className="form-actions sheet-actions">
               <button type="button" className="btn btn--outline" onClick={() => setConfirming(false)}>{t("ui.common.cancel")}</button>
               <button type="button" className="btn btn--primary" disabled={sub.busy} onClick={save}>{t(sub.busy ? "ui.common.saving" : "ui.stock.confirm")}</button>
@@ -372,14 +374,14 @@ function OpeningStock({ locationsApi }) {
     const r = await sub.run(() => apiRequest("/api/stock/opening", { method: "POST", body: { productId: product.id, locationId, qty: baseQty(product, f.qty, f.unit), reference: f.reference, notes: f.notes, batchNo: f.batchNo, expiryDate: f.expiryDate,
       ...(tracked(product) ? { devices: f.devices || [] } : {}), ...(isRoll(product) ? { rolls: rollsPayload(f.rolls), lengthUnit: f.rolls.unit } : {}) } }));
     setConfirming(false);
-    if (r) { setDone(fill(t("ui.stock.openingDone"), { name: product.name, qty: qty(r.after), location: here?.location || "" })); setProduct(null); setF({ ...f, qty: "", reference: "", notes: "", batchNo: "", expiryDate: "" }); }
+    if (r) { setDone(fill(t("ui.stock.openingDone"), { name: product.name, qty: isRoll(product) ? yardText(r.after) : qty(r.after), location: here?.location || "" })); setProduct(null); setF({ ...f, qty: "", reference: "", notes: "", batchNo: "", expiryDate: "" }); }
   };
   return (
     <div className="stock-form">
       <p className="page-help"><Icon name="info" /> {t("ui.stock.openingHelp")}</p>
       <section className="panel-card form-grid">
         <ProductPicker onPick={(p) => { setProduct(p); setDone(null); setF((x) => ({ ...x, unit: null, rolls: NEW_ROLLS })); }} autoFocus />
-        {product && <FoundCard product={ps.data?.product || product} onClear={() => setProduct(null)} stockLabel={ps.data && fill(t("ui.stock.totalNow"), { qty: qty(ps.data.product.total), unit: ps.data.product.unit })} />}
+        {product && <FoundCard product={ps.data?.product || product} onClear={() => setProduct(null)} stockLabel={ps.data && fill(t("ui.stock.totalNow"), { qty: qty(stockNumber(ps.data.product, ps.data.product.total)), unit: stockUnit(ps.data.product) })} />}
         {product && (
           <div className="form-grid form-grid--2">
             <LocationSelect locationsApi={locationsApi} value={locationId} onChange={(v) => setF({ ...f, locationId: v })} />
@@ -414,7 +416,7 @@ function OpeningStock({ locationsApi }) {
             <dl className="adj-preview">
               <div><dt>{t("ui.common.product")}</dt><dd>{product.name}</dd></div>
               <div><dt>{t("ui.stock.location")}</dt><dd>{here?.location}</dd></div>
-              <div><dt>{t("ui.stock.openingQty")}</dt><dd>{isRoll(product) ? `${qty(rollsVerified(f.rolls))} m (${fill(t("ui.fabric.rollsCount"), { n: f.rolls.rolls.length })})` : <>{qty(baseQty(product, f.qty, f.unit))} {(ps.data?.product || product).unit}{f.unit ? ` (${qty(f.qty)} ${f.unit})` : ""}</>}</dd></div>
+              <div><dt>{t("ui.stock.openingQty")}</dt><dd>{isRoll(product) ? `${yardText(rollsVerified(f.rolls))} (${fill(t("ui.fabric.rollsCount"), { n: f.rolls.rolls.length })})` : <>{qty(baseQty(product, f.qty, f.unit))} {(ps.data?.product || product).unit}{f.unit ? ` (${qty(f.qty)} ${f.unit})` : ""}</>}</dd></div>
             </dl>
             <div className="form-actions sheet-actions">
               <button type="button" className="btn btn--outline" onClick={() => setConfirming(false)}>{t("ui.common.cancel")}</button>
@@ -470,7 +472,7 @@ function AdjustStock({ locationsApi, initialProduct, initialLocation }) {
       <section className="panel-card form-grid">
         <ProductPicker onPick={(p) => { setProductId(p.id); setDone(null); }} autoFocus={!initialProduct} />
         {product && <FoundCard product={product} onClear={() => setProductId(null)}
-          stockLabel={(ps.data.locations || []).map((l) => `${l.location}: ${qty(l.qty)}`).join(" · ")} />}
+          stockLabel={(ps.data.locations || []).map((l) => `${l.location}: ${isRoll(product) ? yardText(l.qty) : qty(l.qty)}`).join(" · ")} />}
         {product && isRoll(product) && <p className="page-help"><Icon name="roll" /> {t("ui.fabric.adjustOnRolls")} <Link to="/app/m/rolls">{t("app.modules.rolls")}</Link></p>}
         {product && !isRoll(product) && (
           <>
@@ -589,11 +591,14 @@ function TransferStock({ locationsApi }) {
     });
   }, [from, lines.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (p) => { setDone(null); setLines((ls) => (ls.some((l) => l.product.id === p.id) ? ls : [...ls, { product: p, qty: "", available: null, availableAt: null }])); };
-  const bad = (l) => !(Number(l.qty) > 0) || (l.available !== null && Number(l.qty) > l.available + 0.00005);
+  // rolls: a part of a roll is typed in yards; whole rolls move what is left on them (meters)
+  const lineMeters = (l) => (isRoll(l.product) && l.part ? toMeters(l.qty, "yard") : Number(l.qty));
+  const tooLong = (l) => Boolean(l.part && l.cutRoll) && toMeters(l.qty, "yard") > rollAvailable(l.cutRoll) + 0.00051;
+  const bad = (l) => !(Number(l.qty) > 0) || tooLong(l) || (l.available !== null && lineMeters(l) > l.available + (isRoll(l.product) ? 0.00051 : 0.00005));
   const [pickFor, setPickFor] = useState(null);
   const save = async () => {
     const r = await sub.run(() => apiRequest("/api/stock/transfer", { method: "POST", body: { fromLocationId: from, toLocationId: to, reference: f.reference, notes: f.notes,
-      items: lines.map((l) => ({ productId: l.product.id, qty: Number(l.qty), ...(tracked(l.product) ? { deviceIds: l.deviceIds || [] } : {}), ...(isRoll(l.product) ? (l.part ? { cut: { rollId: l.cutRoll?.id, length: Number(l.qty) } } : { rollIds: l.rollIds || [] }) : {}) })) } }));
+      items: lines.map((l) => ({ productId: l.product.id, qty: lineMeters(l), ...(tracked(l.product) ? { deviceIds: l.deviceIds || [] } : {}), ...(isRoll(l.product) ? (l.part ? { cut: { rollId: l.cutRoll?.id, length: Number(l.qty), lengthUnit: "yard" } } : { rollIds: l.rollIds || [] }) : {}) })) } }));
     setConfirming(false);
     if (r) { draft.finish(); setDone(fill(t("ui.stock.transferDone"), { n: r.count, from: nameOf(from), to: nameOf(to), ref: r.transferRef })); setLines([]); }
   };
@@ -621,20 +626,20 @@ function TransferStock({ locationsApi }) {
             {lines.map((l) => (
               <li key={l.product.id}>
                 <span className="prod-thumb">{l.product.imagePath ? <img src={fileUrl(l.product.imagePath)} alt="" /> : <Icon name="package" />}</span>
-                <div className="stock-lines__name"><strong>{l.product.name}</strong><small>{l.available === null ? "…" : fill(t("ui.stock.availableAt"), { qty: qty(l.available), unit: l.product.unit, location: nameOf(from) })}</small></div>
+                <div className="stock-lines__name"><strong>{l.product.name}</strong><small>{l.available === null ? "…" : fill(t("ui.stock.availableAt"), { qty: qty(stockNumber(l.product, l.available)), unit: stockUnit(l.product), location: nameOf(from) })}</small></div>
                 {isRoll(l.product) ? (
                   <div className="roll-move">
                     <div className="seg seg--sm">{[false, true].map((part) => <button key={String(part)} type="button" aria-pressed={Boolean(l.part) === part}
                       onClick={() => setLines((ls) => ls.map((x) => (x.product.id === l.product.id ? { ...x, part, qty: "", rollIds: [], cutRoll: null } : x)))}>{t(part ? "ui.fabric.partRoll" : "ui.fabric.wholeRolls")}</button>)}</div>
                     {l.part ? (<>
-                      <button type="button" className="btn btn--outline btn--sm" onClick={() => setPickFor(l.product.id)}><Icon name="roll" /><span>{l.cutRoll ? `${l.cutRoll.code} · ${qty(l.cutRoll.remaining - (l.cutRoll.reserved || 0))} m` : t("ui.fabric.chooseRoll")}</span></button>
+                      <button type="button" className="btn btn--outline btn--sm" onClick={() => setPickFor(l.product.id)}><Icon name="roll" /><span>{l.cutRoll ? `${l.cutRoll.code} · ${yardText(rollAvailable(l.cutRoll))}` : t("ui.fabric.chooseRoll")}</span></button>
                       <label className="stock-lines__qty">
-                        <input className={"input" + (l.qty !== "" && l.cutRoll && Number(l.qty) > l.cutRoll.remaining - (l.cutRoll.reserved || 0) ? " has-error" : "")} type="number" min="0" step="any" value={l.qty} disabled={!l.cutRoll}
+                        <input className={"input" + (l.qty !== "" && tooLong(l) ? " has-error" : "")} type="number" min="0" step="any" value={l.qty} disabled={!l.cutRoll}
                           onChange={(e) => setLines((ls) => ls.map((x) => (x.product.id === l.product.id ? { ...x, qty: e.target.value } : x)))} placeholder="0" aria-label={t("ui.fabric.length")} />
-                        <span>m</span>
+                        <span>yd</span>
                       </label>
                     </>) : (
-                      <button type="button" className="btn btn--outline btn--sm" onClick={() => setPickFor(l.product.id)}><Icon name="roll" /><span>{fill(t("ui.fabric.rollsChosen"), { n: (l.rollIds || []).length })}{Number(l.qty) > 0 ? ` · ${qty(l.qty)} m` : ""}</span></button>
+                      <button type="button" className="btn btn--outline btn--sm" onClick={() => setPickFor(l.product.id)}><Icon name="roll" /><span>{fill(t("ui.fabric.rollsChosen"), { n: (l.rollIds || []).length })}{Number(l.qty) > 0 ? ` · ${yardText(l.qty)}` : ""}</span></button>
                     )}
                   </div>
                 ) : tracked(l.product) ? (
@@ -673,7 +678,7 @@ function TransferStock({ locationsApi }) {
         <Modal title={t("ui.stock.confirmTransfer")} onClose={() => setConfirming(false)}>
           <div className="form-grid">
             <p className="modal__help"><strong>{nameOf(from)}</strong> → <strong>{nameOf(to)}</strong></p>
-            <ul className="pay-list">{lines.map((l) => <li key={l.product.id}><strong>{qty(l.qty)} {l.product.unit}</strong> · {l.product.name}</li>)}</ul>
+            <ul className="pay-list">{lines.map((l) => <li key={l.product.id}><strong>{stockText(l.product, lineMeters(l))}</strong> · {l.product.name}{isRoll(l.product) && <small className="muted"> ({l.part ? l.cutRoll?.code : fill(t("ui.fabric.rollsCount"), { n: (l.rollIds || []).length })})</small>}</li>)}</ul>
             <div className="form-actions sheet-actions">
               <button type="button" className="btn btn--outline" onClick={() => setConfirming(false)}>{t("ui.common.cancel")}</button>
               <button type="button" className="btn btn--primary" disabled={sub.busy} onClick={save}>{t(sub.busy ? "ui.common.saving" : "ui.stock.confirm")}</button>
@@ -723,8 +728,8 @@ function Movements({ locationsApi }) {
                 <td><strong>{mv.product}</strong>{mv.sku && <small className="cell-sub">{mv.sku}</small>}</td>
                 <td>{mv.location || "—"}</td>
                 <td>{t(`ui.stock.types.${mv.type}`)}{mv.reversalOf && <small className="cell-sub">{fill(t("ui.stock.reversalOf"), { id: mv.reversalOf })}</small>}{mv.reversedBy && <small className="cell-sub">{t("ui.stock.reversed")}</small>}</td>
-                <td className={"num " + (mv.change < 0 ? "is-neg" : "is-pos")}>{mv.change > 0 ? "+" : ""}{qty(mv.change)} {mv.unit}</td>
-                <td className="num">{mv.before === null ? "—" : `${qty(mv.before)} → ${qty(mv.after)}`}</td>
+                <td className={"num " + (mv.change < 0 ? "is-neg" : "is-pos")}>{mv.change > 0 ? "+" : ""}{stockText(mv, mv.change)}</td>
+                <td className="num">{mv.before === null ? "—" : `${qty(stockNumber(mv, mv.before))} → ${qty(stockNumber(mv, mv.after))}`}</td>
                 <td className="num">{mv.value === null ? "—" : <Money value={mv.value} />}</td>
                 <td>{[mv.reason && (t(`ui.stock.reasons.${mv.reason}`).startsWith("ui.") ? mv.reason : t(`ui.stock.reasons.${mv.reason}`)), mv.reference, mv.supplier, mv.notes].filter(Boolean).join(" · ") || "—"}</td>
                 <td>{mv.user || "—"}</td>
@@ -757,9 +762,9 @@ function LowStock({ go }) {
             <tr key={`${r.productId}-${r.locationId}`}>
               <td><strong>{r.name}</strong>{r.sku && <small className="cell-sub">{r.sku}</small>}</td>
               <td>{r.location}</td>
-              <td className="num">{qty(r.qty)}</td>
-              <td>{r.unit}</td>
-              <td className="num">{qty(r.alertLevel)}<small className="cell-sub">{t(`ui.stock.alertFrom.${r.alertSource}`)}</small></td>
+              <td className="num">{qty(stockNumber(r, r.qty))}</td>
+              <td>{stockUnit(r)}</td>
+              <td className="num">{qty(stockNumber(r, r.alertLevel))}<small className="cell-sub">{t(`ui.stock.alertFrom.${r.alertSource}`)}</small></td>
               <td><StatusPill status={r.status} /></td>
               <td className="row-actions">{can("stock.add") && <button type="button" className="btn btn--outline btn--sm" onClick={() => go("add")}>{t("ui.stock.tabs.add")}</button>}</td>
             </tr>
@@ -777,9 +782,10 @@ function Valuation({ locationsApi }) {
   const [loc, setLoc] = useState("");
   const v = useApi(`/api/stock/valuation${loc ? `?locationId=${loc}` : ""}`);
   const d = v.data;
+  const each = (i, price) => (isRoll(i) ? perYard(price) : price);   // rolls: per yard
   const costs = !d?.costsHidden;   // without costs.view: retail values only
   const exportCsv = () => downloadCsv("stock-valuation.csv", ["location", "product", "sku", "qty", "unit", ...(costs ? ["costPrice", "costValue"] : []), "sellingPrice", "retailValue"],
-    (d?.items || []).map((i) => [i.location, i.name, i.sku, i.qty, i.unit, ...(costs ? [i.costPrice, i.costValue] : []), i.sellingPrice, i.retailValue]));
+    (d?.items || []).map((i) => [i.location, i.name, i.sku, stockNumber(i, i.qty), stockUnit(i), ...(costs ? [each(i, i.costPrice), i.costValue] : []), each(i, i.sellingPrice), i.retailValue]));
   return (
     <>
       <div className="toolbar">
@@ -804,7 +810,7 @@ function Valuation({ locationsApi }) {
             <div className="table-wrap"><table className="table">
               <thead><tr><th>{t("ui.common.product")}</th><th>{t("ui.stock.location")}</th><th className="num">{t("ui.common.qty")}</th><th>{t("ui.products.unit")}</th>{costs && <><th className="num">{t("ui.products.costPrice")}</th><th className="num">{t("ui.stock.costValue")}</th></>}<th className="num">{t("ui.stock.retailValue")}</th></tr></thead>
               <tbody>{d.items.map((i) => (
-                <tr key={`${i.productId}-${i.locationId}`}><td><strong>{i.name}</strong></td><td>{i.location}</td><td className="num">{qty(i.qty)}</td><td>{i.unit}</td>{costs && <><td className="num"><Money value={i.costPrice} /></td><td className="num"><Money value={i.costValue} /></td></>}<td className="num"><Money value={i.retailValue} /></td></tr>
+                <tr key={`${i.productId}-${i.locationId}`}><td><strong>{i.name}</strong></td><td>{i.location}</td><td className="num">{qty(stockNumber(i, i.qty))}</td><td>{stockUnit(i)}</td>{costs && <><td className="num"><Money value={each(i, i.costPrice)} /></td><td className="num"><Money value={i.costValue} /></td></>}<td className="num"><Money value={i.retailValue} /></td></tr>
               ))}</tbody>
             </table></div>
           )}

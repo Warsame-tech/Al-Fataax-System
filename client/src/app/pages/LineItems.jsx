@@ -9,7 +9,7 @@ import CameraScanner from "../CameraScanner.jsx";
 import { BatchFields } from "./Stock.jsx";
 import { unitsOf, unitsPer, packPrice, breakdown } from "../packaging.js";
 import { DeviceEntry, DevicePicker, deviceText } from "../Devices.jsx";
-import { isRoll, YARD, RollEntry, RollPicker, rollsDeclared, lengthText, fabricPrice, rollAvailable } from "../Fabric.jsx";
+import { isRoll, YARD, RollEntry, RollPicker, rollsDeclared, lengthText, fabricPrice, rollAvailable, stockText } from "../Fabric.jsx";
 import { isBelowMin } from "../pricing.js";
 
 const tracked = (p) => ["serial", "imei", "serial_imei"].includes(p?.tracking);
@@ -28,7 +28,7 @@ export const linesBelowMin = (lines) => lines.filter((l) => isBelowMin(l.product
  * Packaged products (pharmacy): a line has a unit — a sales unit when selling (box, strip, tablet), a purchase unit when
  * buying (carton, box) — and its price / cost is per that unit; the stock it uses is qty × units per pack (base units).
  * Fabric sold from rolls: selling, each line is cut from a chosen roll (rollId) by the meter, the yard or the whole roll,
- * and can't be more than the roll has (the same product may be on several lines, one per roll); buying, the line is in
+ * (lines start in yards) and can't be more than the roll has (the same product may be on several lines, one per roll); buying, the line is in
  * meters or yards and, when received now, its rolls are entered (declared / verified length).
  * Under the lines: "Scan barcode" (camera) and "Add item" (opens the product list to choose another product).
  */
@@ -59,8 +59,8 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
     // wholesale: base wholesale price × units in the pack (a pack's own price is its retail price) — same rule as the server
     return priceList === "wholesale" && p.wholesalePrice !== null ? Math.round(base * (unitsPer(p, unit) || 1) * 10000) / 10000 : packPrice(p, unit, base);
   };
-  // rolls: meters (base), yards, or (selling) the whole roll
-  const unitList = (p) => (isRoll(p) ? [{ name: p.unit }, { name: "yard" }, ...(sell ? [{ name: "roll" }] : [])] : unitsOf(p, sell ? "sell" : "buy"));
+  // rolls: yards first, meters (the base unit), or (selling) the whole roll
+  const unitList = (p) => (isRoll(p) ? [{ name: "yard" }, { name: p.unit }, ...(sell ? [{ name: "roll" }] : [])] : unitsOf(p, sell ? "sell" : "buy"));
   const perOf = perOfLine;
   // editing an invoice: a kept line's own quantity (l.held, base units) comes back to stock, so it counts as available
   const available = (l) => (isRoll(l.product) && sell ? rollAvailable(l.roll) : l.product.stock) + (Number(l.held) || 0);
@@ -76,14 +76,14 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
     // selling a serial / IMEI product: choose its exact devices right away (a dialog: the product list closes)
     if (sell && tracked(p)) { onChange([...lines, { product: p, qty: 0, unit: null, price: priceOf(p), deviceIds: [], devices: [] }]); setPicking(lines.length); return false; }
     // buying a packaged product starts in its largest purchase unit (e.g. carton); selling starts in the base unit
-    const unit = !sell && !isRoll(p) && unitList(p).length > 1 ? unitList(p)[0].name : null;
-    onChange([...lines, { product: p, qty: 1, unit, price: priceOf(p, unit), ...(isRoll(p) ? { rolls: { unit: "meter", rolls: [] } } : {}) }]);
+    const unit = isRoll(p) ? "yard" : !sell && unitList(p).length > 1 ? unitList(p)[0].name : null;
+    onChange([...lines, { product: p, qty: 1, unit, price: priceOf(p, unit), ...(isRoll(p) ? { rolls: { unit: "yard", rolls: [] } } : {}) }]);
   };
   const chooseRoll = (roll) => {
     const { product, index } = rollFor;
     setRollFor(null);
-    if (index !== undefined) return onChange(lines.map((l, k) => (k === index ? { ...l, rollId: roll.id, roll, qty: l.unit === "roll" ? 1 : Math.min(Number(l.qty) || 0, roll.remaining), price: priceOf(product, l.unit, roll) } : l)));
-    onChange([...lines, { product, rollId: roll.id, roll, qty: "", unit: null, price: priceOf(product, null, roll) }]);
+    if (index !== undefined) return onChange(lines.map((l, k) => (k === index ? { ...l, rollId: roll.id, roll, qty: l.unit === "roll" ? 1 : Math.min(Number(l.qty) || 0, maxOf({ ...l, roll })), price: priceOf(product, l.unit, roll) } : l)));
+    onChange([...lines, { product, rollId: roll.id, roll, qty: "", unit: "yard", price: priceOf(product, "yard", roll) }]);
   };
   const add = (idv) => addProduct(all.find((x) => String(x.id) === String(idv)));   // false: a dialog opened, close the list
   const onScan = (code) => {
@@ -96,7 +96,7 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
   const options = all.map((p) => ({
     value: p.id,
     label: p.name,
-    sub: [p.sku, p.barcode, `${mode === "buy" ? m(p.costPrice) : m(priceOf(p))} · ${qty(p.stock)} ${p.unit}`].filter(Boolean).join(" · "),
+    sub: [p.sku, p.barcode, isRoll(p) ? `${m(priceOf(p, "yard"))} / yd · ${stockText(p, p.stock)}` : `${mode === "buy" ? m(p.costPrice) : m(priceOf(p))} · ${qty(p.stock)} ${p.unit}`].filter(Boolean).join(" · "),
     dim: (sell && p.stock <= 0) || (!(isRoll(p) && sell) && lines.some((l) => l.product.id === p.id))
   }));
   const maxOf = (l) => Math.floor((available(l) / perOf(l)) * 10000 + 1e-6) / 10000;
@@ -104,7 +104,8 @@ export default function LineItems({ lines, onChange, mode = "sell", priceList = 
   const setQty = (i, value) => {
     const l = lines[i];
     const max = maxOf(l);
-    const over = sell && value !== "" && Number(value) > max;
+    // a roll's length is shown to 3 decimals: typing exactly that is all of it (the server takes the exact rest)
+    const over = sell && value !== "" && Number(value) > max + (l.unit === "yard" && isRoll(l.product) ? 0.0006 : 0);
     update(i, { qty: over ? String(max) : value, capped: over });
   };
   const setUnit = (i, name) => {

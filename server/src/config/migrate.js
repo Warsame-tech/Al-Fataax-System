@@ -1058,7 +1058,7 @@ COLUMNS.push(
   { table: "other_income", column: "sale_id", ddl: "ALTER TABLE other_income ADD COLUMN sale_id BIGINT UNSIGNED NULL, ADD INDEX idx_other_income_sale (business_id, sale_id)" }
 );
 
-export const SCHEMA_VERSION = 20261222;
+export const SCHEMA_VERSION = 20261230;
 const VIEWS = {
   platform_users: "SELECT id, username, email, role, status, totp_enabled AS two_factor, last_login_at, created_at FROM platform_admins",
   platform_audit_logs: "SELECT * FROM audit_logs WHERE platform_admin_id IS NOT NULL",

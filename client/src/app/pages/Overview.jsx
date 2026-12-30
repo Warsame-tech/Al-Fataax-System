@@ -5,10 +5,54 @@ import { useAuth } from "../../auth/AuthContext.jsx";
 import { apiRequest } from "../../services/api.js";
 import { PageHeader } from "../ui.jsx";
 import { fill, money, qty, date } from "../format.js";
+import { Link } from "react-router-dom";
+import { stockNumber, stockUnit } from "../Fabric.jsx";
 
 const PERIODS = ["today", "week", "month", "year", "custom"];
 const KIND_ICON = { sale: "cart", invoice: "receipt", purchase: "truck", expense: "wallet", payment: "arrow-down-left" };
 const MONEY_IN = new Set(["sale", "invoice", "payment"]);
+const moneyIn = (r) => MONEY_IN.has(r.kind) && r.amount >= 0;   // a refund is a payment below zero: money out
+
+/* Fabric: how many rolls and yards are in stock, in each branch, and the rolls with the least left on them */
+function RollFigures({ rolls }) {
+  const { t } = useLanguage();
+  const yards = (v) => `${qty(v)} yd`;
+  return (
+    <section className="ov-rolls">
+      <article className="ov-card">
+        <h2 className="ov-card__title"><Icon name="roll" />{t("app.sections.rolls")}</h2>
+        <dl className="ov-rolls__totals">
+          <div><dt>{t("app.kpi.rolls")}</dt><dd>{qty(rolls.count)}</dd></div>
+          <div><dt>{t("app.kpi.yards")}</dt><dd>{yards(rolls.yards)}</dd></div>
+        </dl>
+        {rolls.branches.length > 1 && (
+          <ul className="ov-list">
+            {rolls.branches.map((b) => (
+              <li key={b.id} className="ov-row">
+                <div className="ov-row__main"><strong>{b.name}</strong><small>{fill(t("ui.fabric.rollsCount"), { n: qty(b.rolls) })}</small></div>
+                <span className="ov-row__qty ov-row__qty--plain">{yards(b.yards)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </article>
+      <article className="ov-card">
+        <h2 className="ov-card__title"><Icon name="alert" />{t("app.sections.leastRolls")}</h2>
+        {rolls.least.length === 0 ? <p className="ov-empty">{t("app.empty.rolls")}</p> : (
+          <ul className="ov-list">
+            {rolls.least.map((r) => (
+              <li key={r.id} className="ov-row">
+                <div className="ov-row__main"><strong>{r.code} · {r.product}</strong><small>{r.location}</small></div>
+                <span className="ov-row__qty ov-row__qty--plain">{fill(t("app.stock.ofLeft"), { left: yards(r.yards), of: yards(r.of) })}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="ov-card__more"><Link className="link-btn" to="/app/m/rolls">{t("app.sections.allRolls")}</Link></p>
+      </article>
+    </section>
+  );
+}
 
 /*
  * Business overview module: key figures for a period (today / week / month / year /
@@ -48,7 +92,8 @@ export default function Overview({ embedded = false }) {
     { id: "sales", value: k.salesTotal, hint: fill(t("app.kpi.salesHint"), { n: k.salesCount }) },
     { id: "received", value: k.received, hint: t("app.kpi.receivedHint") },
     { id: "gross", value: k.grossProfit, hint: t("app.kpi.grossHint"), signed: true },
-    { id: "net", value: k.netProfit, hint: t("app.kpi.netHint"), signed: true }
+    { id: "net", value: k.netProfit, hint: t("app.kpi.netHint"), signed: true },
+    ...(d.rolls ? [{ id: "purchases", value: k.purchases, hint: fill(t("app.kpi.purchasesHint"), { n: k.purchasesCount }) }, { id: "expenses", value: k.expenses, hint: t("app.kpi.expensesHint") }] : [])
   ] : null;
   const BALANCES = k ? [
     { id: "cash", value: k.cash, hint: t("app.kpi.balanceHint") },
@@ -106,6 +151,8 @@ export default function Overview({ embedded = false }) {
       {(!d || d.finance) && group(t("app.sections.figures"), periodName, FIGURES)}
       {(!d || d.finance) && group(t("app.sections.balances"), null, BALANCES)}
 
+      {d?.rolls && <RollFigures rolls={d.rolls} />}
+
       <section className="ov-panels">
         {(!d || d.finance) && (
           <article className="ov-card ov-card--wide">
@@ -120,7 +167,7 @@ export default function Overview({ embedded = false }) {
                       <small>{date(r.at, lang, true)}</small>
                     </div>
                     {/* the sign says the direction: + money in, − money out */}
-                    <span className={"ov-row__amount" + (MONEY_IN.has(r.kind) ? "" : " is-out")}>{MONEY_IN.has(r.kind) ? "+" : "−"}{m(r.amount)}</span>
+                    <span className={"ov-row__amount" + (moneyIn(r) ? "" : " is-out")}>{moneyIn(r) ? "+" : "−"}{m(Math.abs(r.amount))}</span>
                   </li>
                 ))}
               </ul>
@@ -136,10 +183,10 @@ export default function Overview({ embedded = false }) {
                 <li key={p.id} className="ov-row">
                   <div className="ov-row__main">
                     <strong>{p.name}</strong>
-                    <small>{fill(t("app.stock.min"), { min: qty(p.min) })}</small>
+                    <small>{fill(t("app.stock.min"), { min: qty(stockNumber(p, p.min)) })}</small>
                   </div>
                   <span className={"ov-row__qty" + (p.qty <= 0 ? " is-out" : "")}>
-                    {p.qty <= 0 ? t("app.stock.out") : fill(t("app.stock.left"), { qty: qty(p.qty), unit: p.unit })}
+                    {p.qty <= 0 ? t("app.stock.out") : fill(t("app.stock.left"), { qty: qty(stockNumber(p, p.qty)), unit: stockUnit(p) })}
                   </span>
                 </li>
               ))}
@@ -156,7 +203,7 @@ export default function Overview({ embedded = false }) {
                   <span className="ov-row__rank">{i + 1}</span>
                   <div className="ov-row__main">
                     <strong>{b.name}</strong>
-                    <small>{fill(t("app.sold"), { qty: qty(b.qty) })}</small>
+                    <small>{fill(t("app.sold"), { qty: b.tracking === "roll" ? `${qty(stockNumber(b, b.qty))} yd` : qty(b.qty) })}</small>
                   </div>
                   <span className="ov-row__amount">{m(b.revenue)}</span>
                 </li>

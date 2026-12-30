@@ -4,6 +4,10 @@ import { branchSql } from "../lib/branches.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePerm } from "../lib/permissions.js";
 import { ah, num, round2, range } from "../lib/http.js";
+import { toYards } from "../lib/rolls.js";
+
+/* fabric rolls are kept in meters and shown in yards, like everywhere else in the app */
+const yd = (p, v) => (p.tracking === "roll" ? toYards(num(v)) : num(v));
 
 const router = Router();
 router.use(requireAuth, requirePerm("reports.view"));
@@ -64,9 +68,9 @@ const REPORTS = {
 
   async inventory(bid) {
     const [rows] = await pool.query(
-      `SELECT CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, c.name category, p.stock_qty, p.unit, p.cost_price, p.selling_price FROM products p
+      `SELECT CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, c.name category, p.stock_qty, p.unit, p.tracking, p.cost_price, p.selling_price FROM products p
          LEFT JOIN categories c ON c.id = p.category_id WHERE p.business_id = ? AND p.is_active = 1 ORDER BY p.name`, [bid]);
-    const list = rows.map((p) => ({ name: p.name, sku: p.sku, category: p.category, stock: num(p.stock_qty), unit: p.unit,
+    const list = rows.map((p) => ({ name: p.name, sku: p.sku, category: p.category, stock: yd(p, p.stock_qty), unit: p.tracking === "roll" ? "yard" : p.unit,
       costValue: round2(num(p.stock_qty) * num(p.cost_price)), retailValue: round2(num(p.stock_qty) * num(p.selling_price)) }));
     return {
       columns: [["name", "text"], ["sku", "text"], ["category", "text"], ["stock", "qty"], ["costValue", "money"], ["retailValue", "money"]],
@@ -77,11 +81,11 @@ const REPORTS = {
 
   async lowStock(bid) {
     const [rows] = await pool.query(
-      `SELECT CONCAT_WS(' ', name, NULLIF(size, '')) name, sku, stock_qty, min_stock, unit FROM products WHERE business_id = ? AND is_active = 1 AND stock_qty <= min_stock
+      `SELECT CONCAT_WS(' ', name, NULLIF(size, '')) name, sku, stock_qty, min_stock, unit, tracking FROM products WHERE business_id = ? AND is_active = 1 AND stock_qty <= min_stock
         ORDER BY (stock_qty <= 0) DESC, stock_qty`, [bid]);
     return {
       columns: [["name", "text"], ["sku", "text"], ["stock", "qty"], ["minStock", "qty"], ["status", "status"]],
-      rows: rows.map((p) => ({ name: p.name, sku: p.sku, stock: num(p.stock_qty), minStock: num(p.min_stock), status: num(p.stock_qty) <= 0 ? "outOfStock" : "lowStock" })),
+      rows: rows.map((p) => ({ name: p.name, sku: p.sku, stock: yd(p, p.stock_qty), minStock: yd(p, p.min_stock), status: num(p.stock_qty) <= 0 ? "outOfStock" : "lowStock" })),
       summary: { outOfStock: rows.filter((p) => num(p.stock_qty) <= 0).length, lowStock: rows.length }
     };
   },
@@ -115,7 +119,7 @@ const REPORTS = {
   async purchases(bid, r, B = () => "") {
     const [rows] = await pool.query(
       `SELECT p.purchase_no, DATE(p.purchased_at) d, s.name supplier, p.total, p.amount_paid FROM purchases p JOIN suppliers s ON s.id = p.supplier_id
-        WHERE p.business_id = ? AND p.status IN ('received', 'partial') AND p.purchased_at BETWEEN ? AND ? ORDER BY p.purchased_at`, [bid, r.start, r.end]);
+        WHERE p.business_id = ? AND p.status IN ('received', 'partial')${B("p")} AND p.purchased_at BETWEEN ? AND ? ORDER BY p.purchased_at`, [bid, r.start, r.end]);
     return {
       columns: [["number", "text"], ["date", "date"], ["supplier", "text"], ["total", "money"], ["paid", "money"], ["balance", "money"]],
       rows: rows.map((x) => ({ number: x.purchase_no, date: x.d, supplier: x.supplier, total: num(x.total), paid: num(x.amount_paid), balance: round2(num(x.total) - num(x.amount_paid)) })),
@@ -149,7 +153,7 @@ const REPORTS = {
 
   async bestSellers(bid, r, B = () => "") {
     const [rows] = await pool.query(
-      `SELECT CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, SUM(x.qty) qty, SUM(x.line_total) revenue, SUM(x.line_total - x.qty * x.unit_cost) profit FROM (
+      `SELECT CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, p.tracking, SUM(x.qty) qty, SUM(x.line_total) revenue, SUM(x.line_total - x.qty * x.unit_cost) profit FROM (
          SELECT si.product_id, si.qty, si.line_total, si.unit_cost FROM sale_items si JOIN sales s ON s.id = si.sale_id
           WHERE si.business_id = ?${B("s")} AND s.status <> 'cancelled' AND s.sold_at BETWEEN ? AND ?
          UNION ALL SELECT ii.product_id, ii.qty, ii.line_total, ii.unit_cost FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
@@ -158,7 +162,7 @@ const REPORTS = {
       [bid, r.start, r.end, bid, r.from, r.to, bid]);
     return {
       columns: [["name", "text"], ["sku", "text"], ["qty", "qty"], ["revenue", "money"], ["profit", "money"]],
-      rows: rows.map((x) => ({ name: x.name, sku: x.sku, qty: num(x.qty), revenue: num(x.revenue), profit: num(x.profit) })),
+      rows: rows.map((x) => ({ name: x.name, sku: x.sku, qty: yd(x, x.qty), revenue: num(x.revenue), profit: num(x.profit) })),
       summary: { products: rows.length, revenue: round2(rows.reduce((s, x) => s + num(x.revenue), 0)) }
     };
   }

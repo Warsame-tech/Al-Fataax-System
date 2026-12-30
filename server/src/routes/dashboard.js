@@ -3,6 +3,8 @@ import { pool } from "../config/db.js";
 import { branchSql } from "../lib/branches.js";
 import { requireAuth } from "../middleware/auth.js";
 import { can } from "../lib/permissions.js";
+import { locationSql } from "../lib/branches.js";
+import { toYards } from "../lib/rolls.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -17,6 +19,7 @@ router.use(requireAuth);
  *   grossProfit   = net sales − cost of goods sold (unit_cost captured at time of sale)
  *   netProfit     = grossProfit − expenses + other income (period)   ← estimate
  *   cash / bank   = all-time money in − money out per account type (from cash_transactions)
+ *   purchases     = goods received from suppliers in the period (the same as the business summary report)
  *   receivables   = invoice + credit-sale amounts still owed by customers (all-time, open)
  *   payables      = purchase amounts still owed to suppliers (all-time, open)
  * Cash received is never presented as profit; credit sales are never counted as collected.
@@ -44,6 +47,31 @@ function periodRange(q) {
 }
 
 const num = (v) => Number(v || 0);
+
+/*
+ * Fabric: the rolls in stock now, in total and per branch, and the rolls with the least left (yards). One branch when the
+ * request looks at one branch; staff tied to branches only get theirs.
+ */
+async function rollFigures(req) {
+  const bid = req.business.id;
+  const where = `r.business_id = ? AND r.status IN ('available', 'pending_inspection') AND r.remaining > 0${locationSql(req, req.branch?.filterId ?? null)}`;
+  const [per] = await pool.query(
+    `SELECT COALESCE(l.branch_id, ?) branch_id, COUNT(*) n, SUM(r.remaining) meters FROM fabric_rolls r LEFT JOIN stock_locations l ON l.id = r.location_id
+      WHERE ${where} GROUP BY COALESCE(l.branch_id, ?)`, [req.branch?.mainId || 0, bid, req.branch?.mainId || 0]);
+  const [rows] = await pool.query(
+    `SELECT r.id, r.roll_code, r.verified_length, r.remaining, CONCAT_WS(' ', p.name, NULLIF(p.shade, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) product, l.name location, COALESCE(l.branch_id, ?) branch_id
+       FROM fabric_rolls r JOIN products p ON p.id = r.product_id LEFT JOIN stock_locations l ON l.id = r.location_id
+      WHERE ${where} ORDER BY r.remaining, r.id LIMIT 8`, [req.branch?.mainId || 0, bid]);
+  const at = req.branch?.filterId ? Number(req.branch.filterId) : null;
+  const branches = (req.branch?.list || []).filter((b) => !at || b.id === at).map((b) => {
+    const x = per.find((p) => Number(p.branch_id) === b.id);
+    return { id: b.id, name: b.name, rolls: num(x?.n), yards: toYards(num(x?.meters)) };
+  });
+  return {
+    count: per.reduce((s, x) => s + num(x.n), 0), yards: toYards(per.reduce((s, x) => s + num(x.meters), 0)), branches,
+    least: rows.map((r) => ({ id: r.id, code: r.roll_code, product: r.product, location: branches.length > 1 ? branches.find((b) => b.id === Number(r.branch_id))?.name || r.location : r.location, yards: toYards(num(r.remaining)), of: toYards(num(r.verified_length)) }))
+  };
+}
 const r2 = (n) => Math.round(n * 10000) / 10000;
 
 router.get("/", async (req, res, next) => {
@@ -58,7 +86,7 @@ router.get("/", async (req, res, next) => {
     const one = async (sql, params) => (await pool.query(sql, params))[0][0] || {};
     const many = async (sql, params) => (await pool.query(sql, params))[0];
 
-    const [posSales, invSales, received, posCogs, invCogs, expenses, income, money, recv, pay, lowStock, recent, best, counts] = await Promise.all([
+    const [posSales, invSales, received, posCogs, invCogs, expenses, income, money, recv, pay, lowStock, recent, best, counts, purchased, rolls] = await Promise.all([
       one(`SELECT COALESCE(SUM(total - vat_amount),0) v, COUNT(*) n, COALESCE(SUM(discount),0) disc FROM sales
             WHERE business_id = ?${B()} AND status <> 'cancelled' AND sold_at BETWEEN ? AND ?`, [bid, start, end]),
       one(`SELECT COALESCE(SUM(total - vat_amount),0) v, COUNT(*) n, COALESCE(SUM(discount),0) disc FROM invoices
@@ -84,7 +112,7 @@ router.get("/", async (req, res, next) => {
                WHERE business_id = ? AND status = 'completed' AND total > amount_paid) v`, [bid, bid]),
       one(`SELECT COALESCE(SUM(total - amount_paid),0) v FROM purchases
             WHERE business_id = ? AND status IN ('received', 'partial') AND total > amount_paid`, [bid]),
-      many(`SELECT id, CONCAT_WS(' ', name, NULLIF(size, '')) name, stock_qty, min_stock, unit FROM products
+      many(`SELECT id, CONCAT_WS(' ', name, NULLIF(size, '')) name, stock_qty, min_stock, unit, tracking FROM products
              WHERE business_id = ? AND is_active = 1 AND stock_qty <= min_stock
              ORDER BY (stock_qty <= 0) DESC, stock_qty ASC LIMIT 8`, [bid]),
       many(`(SELECT 'sale' kind, receipt_no ref, total amount, sold_at at FROM sales WHERE business_id = ?${B()})
@@ -93,7 +121,7 @@ router.get("/", async (req, res, next) => {
             UNION ALL (SELECT 'expense', category, amount, CAST(expense_date AS DATETIME) FROM expenses WHERE business_id = ?${B()})
             UNION ALL (SELECT 'payment', COALESCE(reference, ''), amount, paid_at FROM customer_payments WHERE business_id = ?)
             ORDER BY at DESC LIMIT 8`, [bid, bid, bid, bid, bid]),
-      many(`SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, SUM(x.qty) qty, SUM(x.line_total) revenue FROM (
+      many(`SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.tracking, SUM(x.qty) qty, SUM(x.line_total) revenue FROM (
               SELECT si.product_id, si.qty, si.line_total FROM sale_items si
                 JOIN sales s ON s.id = si.sale_id AND s.business_id = si.business_id
                WHERE si.business_id = ?${B("s")} AND s.status <> 'cancelled' AND s.sold_at BETWEEN ? AND ?
@@ -104,7 +132,10 @@ router.get("/", async (req, res, next) => {
             ) x JOIN products p ON p.id = x.product_id AND p.business_id = ?
             GROUP BY p.id ORDER BY qty DESC LIMIT 5`, [bid, start, end, bid, range.from, range.to, bid]),
       one(`SELECT (SELECT COUNT(*) FROM products WHERE business_id = ?) products,
-                  (SELECT COUNT(*) FROM customers WHERE business_id = ?) customers`, [bid, bid])
+                  (SELECT COUNT(*) FROM customers WHERE business_id = ?) customers`, [bid, bid]),
+      one(`SELECT COALESCE(SUM(total),0) v, COUNT(*) n FROM purchases WHERE business_id = ?${B()} AND status IN ('received', 'partial', 'returned')
+              AND COALESCE(received_at, purchased_at) BETWEEN ? AND ?`, [bid, start, end]),
+      req.business.profile.fabric && ["stock.view", "products.view"].some((p) => can(req.user, p)) ? rollFigures(req) : null
     ]);
 
     const netSales = num(posCogs.rev) + num(invCogs.rev) - num(posSales.disc) - num(invSales.disc);
@@ -122,15 +153,18 @@ router.get("/", async (req, res, next) => {
         received: r2(num(received.v)),
         grossProfit: r2(grossProfit),
         netProfit: r2(grossProfit - num(expenses.v) + num(income.v)),
+        purchases: r2(num(purchased.v)),
+        purchasesCount: num(purchased.n),
         expenses: r2(num(expenses.v)),
         cash: r2(num(money.cash)),
         bank: r2(num(money.bank)),
         receivables: r2(num(recv.v)),
         payables: r2(num(pay.v))
       },
-      lowStock: lowStock.map((p) => ({ id: p.id, name: p.name, qty: num(p.stock_qty), min: num(p.min_stock), unit: p.unit })),
+      lowStock: lowStock.map((p) => ({ id: p.id, name: p.name, qty: num(p.stock_qty), min: num(p.min_stock), unit: p.unit, tracking: p.tracking || "qty" })),
       recent: !finance ? [] : recent.map((r) => ({ kind: r.kind, ref: r.ref, amount: num(r.amount), at: r.at })),
-      bestSellers: best.map((b) => ({ id: b.id, name: b.name, qty: num(b.qty), revenue: num(b.revenue) })),
+      bestSellers: best.map((b) => ({ id: b.id, name: b.name, tracking: b.tracking || "qty", qty: num(b.qty), revenue: num(b.revenue) })),
+      rolls,
       counts: { products: num(counts.products), customers: num(counts.customers) }
     });
   } catch (err) {

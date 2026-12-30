@@ -9,6 +9,7 @@ import { savePdf } from "../pdf.js";
 import { PriceDetailLine } from "../Jewelry.jsx";
 import { MenuDetailLine } from "../Food.jsx";
 import { WalkInForm } from "./Pos.jsx";
+import { yd, yardText } from "../Fabric.jsx";
 
 const PAPER_KEY = "faatix.receiptPaper";
 
@@ -112,7 +113,7 @@ export default function Receipt() {
             <div key={k} className="thermal__row" role="row">
               <span role="cell" className="thermal__name">{i.name}
                 {i.devices?.map((d) => <small key={d.id} className="thermal__device">{d.label}</small>)}
-                {i.rolls?.map((r) => <small key={r.code} className="thermal__device">{fill(t("ui.fabric.cutFrom"), { code: r.code, m: qty(r.meters) })}</small>)}
+                {i.rolls?.map((r) => <small key={r.code} className="thermal__device">{fill(t("ui.fabric.cutFrom"), { code: r.code, m: qty(yd(r.meters)) })}</small>)}
                 <PriceDetailLine detail={i.priceDetail} className="thermal__device" />
                 <MenuDetailLine detail={i.priceDetail} className="thermal__device" />
                 {i.warranty && i.warranty.status !== "void" && <small className="thermal__device">{fill(t("ui.warranty.receiptLine"), { n: i.warranty.months, date: date(i.warranty.endDate, lang) })}</small>}
@@ -165,7 +166,7 @@ export default function Receipt() {
 function ReturnLength({ sale, items, onClose, onDone }) {
   const { t } = useLanguage();
   const m = useMoney();
-  const [f, setF] = useState({ itemId: String(items[0]?.id || ""), length: "", lengthUnit: "meter", reason: "" });
+  const [f, setF] = useState({ itemId: String(items[0]?.id || ""), length: "", lengthUnit: "yard", reason: "" });
   const [done, setDone] = useState(null);
   const sub = useSubmit();
   const item = items.find((i) => String(i.id) === f.itemId);
@@ -178,7 +179,7 @@ function ReturnLength({ sale, items, onClose, onDone }) {
     <Modal title={t("ui.fabric.returnPart")} onClose={done ? onDone : onClose}>
       {done ? (
         <div className="form-grid">
-          <p className="form-status form-status--success">{fill(t("ui.fabric.returnDone"), { m: qty(done.meters), refund: m(done.cashRefund) })}</p>
+          <p className="form-status form-status--success">{fill(t("ui.fabric.returnDone"), { m: qty(yd(done.meters)), refund: m(done.cashRefund) })}</p>
           <div className="form-actions"><button type="button" className="btn btn--primary" onClick={onDone}>{t("ui.common.close")}</button></div>
         </div>
       ) : (
@@ -186,13 +187,13 @@ function ReturnLength({ sale, items, onClose, onDone }) {
           <p className="modal__help">{t("ui.fabric.returnHelp")}</p>
           <Field label={t("ui.common.item")} error={sub.fieldErrors.itemId}>
             <select className="input" value={f.itemId} onChange={(e) => setF({ ...f, itemId: e.target.value })}>
-              {items.map((i) => <option key={i.id} value={i.id}>{i.name} · {qty(i.baseQty)} m ({i.rolls.map((x) => x.code).join(", ")})</option>)}
+              {items.map((i) => <option key={i.id} value={i.id}>{i.name} · {yardText(i.baseQty)} ({i.rolls.map((x) => x.code).join(", ")})</option>)}
             </select>
           </Field>
-          <Field label={t("ui.fabric.length")} error={sub.fieldErrors.length} hint={item ? fill(t("ui.fabric.upTo"), { m: qty(item.baseQty) }) : null}>
+          <Field label={t("ui.fabric.length")} error={sub.fieldErrors.length} hint={item ? fill(t("ui.fabric.upTo"), { m: qty(yd(item.baseQty)) }) : null}>
             <div className="qty-unit">
               <input className="input" type="number" min="0" step="any" value={f.length} onChange={(e) => setF({ ...f, length: e.target.value })} placeholder={t("ui.fabric.length")} />
-              <select className="input input--auto" value={f.lengthUnit} onChange={(e) => setF({ ...f, lengthUnit: e.target.value })} aria-label={t("ui.fabric.lengthUnit")}><option value="meter">m</option><option value="yard">yd</option></select>
+              <select className="input input--auto" value={f.lengthUnit} onChange={(e) => setF({ ...f, lengthUnit: e.target.value })} aria-label={t("ui.fabric.lengthUnit")}><option value="yard">yd</option><option value="meter">m</option></select>
             </div>
           </Field>
           <Field label={t("ui.common.reason")} error={sub.fieldErrors.reason}><input className="input" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder={t("ui.common.reasonPh")} /></Field>

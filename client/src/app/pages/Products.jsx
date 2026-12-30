@@ -85,13 +85,14 @@ const yardsOf = (p) => {
   const toYd = (v) => (v === null || v === undefined || v === "" ? "" : r4(Number(v) * YARD_M));   // a price per meter → per yard
   const lenYd = (v) => (v === null || v === undefined || v === "" ? "" : r4(Number(v) / YARD_M)); // a length in meters → yards
   return { costYard: toYd(p.costPrice), priceYard: p.yardPrice ?? toYd(p.sellingPrice), wholesaleYard: p.wholesaleYardPrice ?? toYd(p.wholesalePrice),
-    rollYard: toYd(p.rollRate), minCutYd: lenYd(p.minCut), remnantYd: lenYd(p.remnantLength) };
+    rollYard: toYd(p.rollRate), minCutYd: lenYd(p.minCut), remnantYd: lenYd(p.remnantLength), minPriceYd: toYd(p.minPrice), minStockYd: lenYd(p.minStock) };
 };
 const metersOf = (yd, lockedCost) => {
   const perM = (v) => (v === "" || v === null ? "" : r4(Number(v) / YARD_M));
   const lenM = (v) => (v === "" || v === null ? "" : r4(Number(v) * YARD_M));
   return { costPrice: lockedCost ?? perM(yd.costYard), sellingPrice: perM(yd.priceYard), yardPrice: yd.priceYard, wholesalePrice: perM(yd.wholesaleYard),
-    wholesaleYardPrice: yd.wholesaleYard, rollRate: perM(yd.rollYard), minCut: lenM(yd.minCutYd), remnantLength: lenM(yd.remnantYd) };
+    wholesaleYardPrice: yd.wholesaleYard, rollRate: perM(yd.rollYard), minCut: lenM(yd.minCutYd), remnantLength: lenM(yd.remnantYd),
+    minPrice: perM(yd.minPriceYd), minStock: lenM(yd.minStockYd) };
 };
 
 /* Unit "Roll": cost and prices per yard of the roll, the margin on each, shortest cut and remnant length (yards). */
@@ -166,9 +167,11 @@ export default function Products() {
     } catch { setNotice(t("ui.errors.failed")); }
   };
 
+  // the file shows rolls in yards, like the list (and the import reads them back in yards)
+  const inYards = (p) => { if (p.tracking !== "roll") return p; const y = yardsOf(p); return { ...p, unit: "yard", costPrice: y.costYard, sellingPrice: y.priceYard, wholesalePrice: y.wholesaleYard, minPrice: y.minPriceYd, minStock: y.minStockYd, stock: r4(p.stock / YARD_M) }; };
   const exportCsv = () => downloadCsv("products.csv",
     ["name", "size", "shade", "fragrance", "formula", "packSize", "sku", "barcode", "brand", "category", "subcategory", "unit", ...(can("costs.view") ? ["costPrice"] : []), "sellingPrice", "wholesalePrice", "minPrice", "priceEdit", "lowStockAlertLevel", "stock", "status"],
-    products.map((p) => [p.baseName ?? p.name, p.size, p.shade, p.fragrance, p.formula, p.packSize, p.sku, p.barcode, p.brand, p.category, p.subcategory, p.unit, ...(can("costs.view") ? [p.costPrice] : []), p.sellingPrice,
+    products.map(inYards).map((p) => [p.baseName ?? p.name, p.size, p.shade, p.fragrance, p.formula, p.packSize, p.sku, p.barcode, p.brand, p.category, p.subcategory, p.unit, ...(can("costs.view") ? [p.costPrice] : []), p.sellingPrice,
       p.wholesalePrice ?? "", p.minPrice ?? "", p.priceEdit, p.minStock, p.stock, p.isActive ? "active" : "archived"]));
   const hidden = (k) => profile.hiddenFields?.includes(k);
   const costView = can("costs.view");   // cost price and stock value columns
@@ -317,7 +320,7 @@ export default function Products() {
                     {p.packaging?.length > 0 && p.stock > 0 && <small className="cell-sub">{inPacks(p, p.stock, (u) => unitName(t, u))}</small>}
                   </td>
                   <td>{unitName(t, p.tracking === "roll" ? "roll" : p.unit)}</td>
-                  <td className="num">{qty(p.minStock)}</td>
+                  <td className="num">{p.tracking === "roll" ? `${qty(r4(p.minStock / YARD_M))} yd` : qty(p.minStock)}</td>
                   {profile.batches && <td>{p.trackBatches ? <ExpiryCell value={p.nextExpiry} soonDays={profile.expirySoonDays} /> : <span className="muted">{t("ui.products.notTracked")}</span>}</td>}
                   {costView && <td className="num"><Money value={Math.round(p.stock * p.costPrice * 10000) / 10000} /></td>}
                   <td className="row-actions">
@@ -386,7 +389,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
   const costView = can("costs.view");
   const costEdit = can("costs.edit");   // the server keeps the saved cost for everyone else
   const isNew = !product.id;
-  const [f, setF] = useState(isNew ? { ...EMPTY, ...product } : {
+  const [f, setF] = useState(isNew ? { ...EMPTY, ...product, ...(profile.fabric && !product.name && !product.variantOf ? { tracking: "roll", unit: "meter" } : {}) } : {   // new fabric: sold from rolls
     ...EMPTY, ...product, name: product.baseName ?? product.name, size: product.size || "", shade: product.shade || "", fragrance: product.fragrance || "",
     formula: product.formula || "", packSize: product.packSize || "", description: product.description || "", category: product.category || "",
     subcategory: product.subcategory || "", brand: product.brand || "", sku: product.sku || "", barcode: product.barcode || "",
@@ -453,7 +456,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
   /* opening stock, entered with a new product (saved together with it); its fields follow the product: quantity,
      batch & expiry, serial / IMEI numbers, or fabric rolls. Menu items and extras have no stock. */
   const canOpen = isNew && can("stock.add");
-  const [op, setOp] = useState({ qty: "", devices: [], rolls: { unit: "meter", rolls: [] } });
+  const [op, setOp] = useState({ qty: "", devices: [], rolls: { unit: "yard", rolls: [] } });
   const setOpQty = (e) => { const v = e.target.value; setOp((x) => ({ ...x, qty: v })); };
   const noStock = Boolean(profile.itemKinds) && ["menu", "modifier"].includes(f.itemKind);
   const serialTracked = ["serial", "imei", "serial_imei"].includes(f.tracking);
@@ -526,7 +529,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
         {isNew && (
           <div className="ff ff--full">
             <DraftBar draft={draft} canSave={Boolean(f.name || f.barcode)} title={fullName || f.barcode}
-              getData={() => ({ f, barcodes })} onLoad={(d) => { setOwner(null); setF({ ...EMPTY, ...d.f }); setBarcodes(d.barcodes || []); }} />
+              getData={() => ({ f, barcodes, ...(fabricRoll ? { yd } : {}) })} onLoad={(d) => { setOwner(null); setF({ ...EMPTY, ...d.f }); if (d.yd) setYd((x) => ({ ...x, ...d.yd })); setBarcodes(d.barcodes || []); }} />
             {image && <small className="ff__hint">{t("ui.drafts.noPhoto")}</small>}
           </div>
         )}
@@ -753,13 +756,13 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
         <Field label={profile.jewelry && f.pricingMode === "weight" ? t("ui.jewelry.fallbackPrice") : L("sellingPrice")} error={err.sellingPrice}><input className="input" type="number" min="0" step="any" value={f.sellingPrice} onChange={set("sellingPrice")} placeholder={L("sellingPrice")} /></Field>
         {!profile.hiddenFields?.includes("wholesalePrice") && <Field label={`${t("ui.products.wholesalePrice")} ${t("ui.common.optional")}`} error={err.wholesalePrice}><input className="input" type="number" min="0" step="any" value={f.wholesalePrice} onChange={set("wholesalePrice")} placeholder={t("ui.products.wholesalePrice")} /></Field>}
         </>)}
-        <Field label={`${t("ui.products.minPrice")} ${t("ui.common.optional")}`} error={err.minPrice}><input className="input" type="number" min="0" step="any" value={f.minPrice} onChange={set("minPrice")} placeholder={t("ui.products.minPrice")} /></Field>
+        <Field label={`${t("ui.products.minPrice")}${fabricRoll ? " / yd" : ""} ${t("ui.common.optional")}`} error={err.minPrice}><input className="input" type="number" min="0" step="any" value={fabricRoll ? yd.minPriceYd : f.minPrice} onChange={fabricRoll ? (e) => setYd((x) => ({ ...x, minPriceYd: e.target.value })) : set("minPrice")} placeholder={t("ui.products.minPrice")} /></Field>
         <Field label={t("ui.pricing.priceEdit")} error={err.priceEdit}>
           <select className="input" value={f.priceEdit || "permission"} onChange={set("priceEdit")}>
             {PRICE_EDIT.map((x) => <option key={x} value={x}>{t(`ui.pricing.priceEditOptions.${x}`)}</option>)}
           </select>
         </Field>
-        <Field label={L("lowStockAlert")} error={err.minStock}><input className="input" type="number" min="0" step="any" value={f.minStock} onChange={set("minStock")} placeholder={L("lowStockAlert")} /></Field>
+        <Field label={`${L("lowStockAlert")}${fabricRoll ? " (yd)" : ""}`} error={err.minStock}><input className="input" type="number" min="0" step="any" value={fabricRoll ? yd.minStockYd : f.minStock} onChange={fabricRoll ? (e) => setYd((x) => ({ ...x, minStockYd: e.target.value })) : set("minStock")} placeholder={L("lowStockAlert")} /></Field>
         {profile.warranties && (
           <>
             <Field label={`${t("ui.warranty.duration")} ${t("ui.common.optional")}`} error={err.warrantyMonths}><input className="input" type="number" min="0" max="240" step="1" value={f.warrantyMonths} onChange={set("warrantyMonths")} placeholder={t("ui.warranty.duration")} /></Field>

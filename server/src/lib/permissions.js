@@ -80,6 +80,25 @@ export const DEFAULT_ROLES = [
   { key: "stockkeeper", name: "Stockkeeper", description: "Products, suppliers, purchases" }
 ].map((r) => ({ ...r, permissions: ROLE_PERMISSIONS.filter((p) => LEGACY[p]?.includes(r.key)) }));
 
+/*
+ * Fabric businesses start with the four roles of a textile shop with branches. The first three keep the keys of the
+ * usual roles; tie the staff member to a branch on the Staff page and they only see that branch.
+ */
+const FABRIC_EXTRA = {
+  manager: ["branches.transfer"],
+  stockkeeper: ["stock.adjust", "stock.transfer", "branches.transfer"],
+  accountant: ["dashboard.finance", "sales.view", "invoices.view", "payments.receive", "products.view", "costs.view", "stock.view", "customers.view", "suppliers.view",
+    "purchases.view", "purchases.pay", "expenses.view", "expenses.create", "cash.view", "cash.edit", "reports.view", "accounting.view", "audit.view"]
+};
+export const FABRIC_ROLES = [
+  { key: "manager", name: "Branch Manager", description: "Runs a branch: sales, stock, purchases, expenses, reports" },
+  { key: "cashier", name: "Salesperson", description: "Sells fabric from rolls, invoices, customers, payments" },
+  { key: "stockkeeper", name: "Inventory Officer", description: "Rolls, stock, transfers between branches, purchases" },
+  { key: "accountant", name: "Accountant", description: "Money in and out, expenses, debts, reports" }
+].map((r) => ({ ...r, permissions: normalizePermissions([...(DEFAULT_ROLES.find((d) => d.key === r.key)?.permissions || []), ...(FABRIC_EXTRA[r.key] || [])]) }));
+/** The roles a new business of this type starts with. */
+export const startingRoles = (profile) => (profile?.fabric ? FABRIC_ROLES : DEFAULT_ROLES);
+
 /**
  * can(subject, perm): subject is req.user ({ role, permissions }) or a role name.
  * "owner" can do everything; other users use the permissions loaded from their role.

@@ -5,7 +5,8 @@ import { can, requirePerm } from "../lib/permissions.js";
 import { ah, id, text, optText, withTx, badRequest, conflict, num, round2, range } from "../lib/http.js";
 import { lockProducts, moveStock } from "../lib/ledger.js";
 import { defaultLocationId } from "../lib/stock.js";
-import { toMeters, toYards, lockRoll, rollEvent } from "../lib/rolls.js";
+import { toMeters, toYards, lockRoll, rollEvent, snapLength, freeLength, yardText, YARD } from "../lib/rolls.js";
+import { locationSql } from "../lib/branches.js";
 import { units, toNumber } from "../lib/jewelry.js";
 import { withoutCost } from "../lib/pricing.js";
 
@@ -18,6 +19,8 @@ import { withoutCost } from "../lib/pricing.js";
  *                                   damaged / waste take a length off; measured sets the length found when re-measuring
  *                                   (stocktaking: the difference is a discrepancy); found adds length back
  *   POST /api/rolls/:id/inspect     { result: approve | damaged, notes? } a returned piece: back on sale, or written off
+ *   Branches: the list, totals and report show the branch being looked at (or all of them); staff tied to branches only
+ *   see and change the rolls of their own branches.
  * Every change moves the product's stock by the same meters (stock = what is left on its rolls) and is audited.
  */
 const router = Router();
@@ -26,12 +29,21 @@ router.use(requireAuth);
 const STATUSES = ["available", "finished", "pending_inspection", "damaged", "returned_supplier", "removed"];
 const KINDS = { damaged: "damaged", waste: "adjustment", measured: "count", found: "adjustment" };
 const canSee = (req, res, next) => (["stock.view", "products.view", "sales.create", "invoices.create"].some((p) => can(req.user, p)) ? next() : res.status(403).json({ code: "forbidden" }));
+/* staff tied to branches can't open or change a roll of another branch */
+router.param("id", async (req, res, next, v) => {
+  try {
+    if (!req.branch?.only) return next();
+    const [[r]] = await pool.query(`SELECT r.id FROM fabric_rolls r LEFT JOIN stock_locations l ON l.id = r.location_id WHERE r.id = ? AND r.business_id = ?${locationSql(req, req.branch.only)}`, [id(v), req.business.id]);
+    return r ? next() : res.status(404).json({ code: "rollNotFound" });
+  } catch (err) { return next(err); }
+});
 const NAME = "CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, ''))";
 
 const shape = (r, user) => withoutCost(user, shapeAll(r), ["costPerMeter", "value"]);
 const shapeAll = (r) => ({
   id: r.id, code: r.roll_code, productId: r.product_id, product: r.product_name, sku: r.sku || null, sellingPrice: r.selling_price === undefined ? undefined : num(r.selling_price),
   declared: r.declared_length === null ? null : num(r.declared_length), verified: num(r.verified_length), remaining: num(r.remaining),
+  sold: r.sold === undefined ? undefined : num(r.sold), branch: r.branch_name || null,
   remainingYards: toYards(num(r.remaining)), shortage: r.declared_length === null ? 0 : round4(num(r.declared_length) - num(r.verified_length)),
   costPerMeter: r.cost_per_meter === null ? null : num(r.cost_per_meter), value: r.cost_per_meter === null ? null : round2(num(r.remaining) * num(r.cost_per_meter)),
   locationId: r.location_id, location: r.location_name || null, supplier: r.supplier_name || null, purchaseId: r.purchase_id, purchaseNo: r.purchase_no || null,
@@ -43,9 +55,14 @@ const shapeAll = (r) => ({
 });
 const round4 = (v) => Math.round(Number(v) * 10000) / 10000;
 const FROM = `FROM fabric_rolls r JOIN products p ON p.id = r.product_id AND p.business_id = r.business_id
-  LEFT JOIN stock_locations l ON l.id = r.location_id LEFT JOIN suppliers s ON s.id = r.supplier_id AND s.business_id = r.business_id
+  LEFT JOIN stock_locations l ON l.id = r.location_id LEFT JOIN branches br ON br.id = COALESCE(l.branch_id, (SELECT id FROM branches WHERE business_id = r.business_id AND is_main = 1 LIMIT 1))
+  LEFT JOIN suppliers s ON s.id = r.supplier_id AND s.business_id = r.business_id
   LEFT JOIN purchases pu ON pu.id = r.purchase_id AND pu.business_id = r.business_id LEFT JOIN fabric_rolls pr ON pr.id = r.parent_roll_id`;
-const COLS = `r.*, ${NAME} product_name, p.sku, p.selling_price, p.remnant_length, l.name location_name, s.name supplier_name, pu.purchase_no, pr.roll_code parent_code`;
+/* sold from a roll = what was cut for sales and invoices, less what customers brought back from those cuts */
+const SOLD = `(SELECT COALESCE(SUM(-e.length_change), 0) FROM roll_events e WHERE e.roll_id = r.id AND e.event = 'sold')
+  - (SELECT COALESCE(SUM(e.length_change), 0) FROM fabric_rolls c JOIN roll_events e ON e.roll_id = c.id AND e.event = 'returned' WHERE c.parent_roll_id = r.id AND c.source = 'return')`;
+const COLS = `r.*, ${NAME} product_name, p.sku, p.selling_price, p.remnant_length, l.name location_name, br.name branch_name, s.name supplier_name, pu.purchase_no, pr.roll_code parent_code,
+  ${SOLD} sold`;
 
 router.get("/", canSee, ah(async (req, res) => {
   const bid = req.business.id;
@@ -59,6 +76,9 @@ router.get("/", canSee, ah(async (req, res) => {
   } else if (STATUSES.includes(req.query.status)) { where.push("r.status = ?"); params.push(req.query.status); }
   else if (req.query.status === "in_stock") where.push("r.status IN ('available', 'pending_inspection')");
   if (id(req.query.locationId)) { where.push("r.location_id = ?"); params.push(id(req.query.locationId)); }
+  // the branch being looked at (a chosen location is already one place); staff tied to branches: only theirs, always
+  const inBranch = locationSql(req, id(req.query.locationId) ? req.branch?.only : req.branch?.filterId ?? null);
+  if (inBranch) where.push(inBranch.slice(5));
   if (req.query.remnant === "1") where.push("r.status = 'available' AND p.remnant_length IS NOT NULL AND r.remaining > 0 AND r.remaining < p.remnant_length");
   if (req.query.reserved === "1") where.push("r.reserved > 0");
   if (req.query.short === "1") where.push("r.declared_length > r.verified_length");
@@ -70,8 +90,8 @@ router.get("/", canSee, ah(async (req, res) => {
   const [totals] = await pool.query(
     `SELECT r.product_id, ${NAME} product_name, p.unit, p.stock_qty, COUNT(*) rolls, SUM(r.remaining) meters,
             SUM(CASE WHEN r.status = 'pending_inspection' THEN r.remaining ELSE 0 END) pending
-       FROM fabric_rolls r JOIN products p ON p.id = r.product_id
-      WHERE r.business_id = ? AND r.status IN ('available', 'pending_inspection') GROUP BY r.product_id ORDER BY product_name`, [bid]);
+       FROM fabric_rolls r JOIN products p ON p.id = r.product_id LEFT JOIN stock_locations l ON l.id = r.location_id
+      WHERE r.business_id = ? AND r.status IN ('available', 'pending_inspection')${locationSql(req, req.branch?.filterId ?? null)} GROUP BY r.product_id ORDER BY product_name`, [bid]);
   res.json({
     rolls: rows.map((r) => shape(r, req.user)),
     products: totals.map((t) => ({ productId: t.product_id, product: t.product_name, rolls: Number(t.rolls), meters: num(t.meters), yards: toYards(num(t.meters)),
@@ -80,7 +100,7 @@ router.get("/", canSee, ah(async (req, res) => {
 }));
 
 router.get("/code/:code", canSee, ah(async (req, res) => {
-  const [[r]] = await pool.query(`SELECT ${COLS} ${FROM} WHERE r.business_id = ? AND r.roll_code = ?`, [req.business.id, text(req.params.code, 40)]);
+  const [[r]] = await pool.query(`SELECT ${COLS} ${FROM} WHERE r.business_id = ? AND r.roll_code = ?${locationSql(req, req.branch?.only)}`, [req.business.id, text(req.params.code, 40)]);
   if (!r) return res.status(404).json({ code: "rollNotFound" });
   res.json({ roll: shape(r, req.user) });
 }));
@@ -125,13 +145,14 @@ router.post("/:id/adjust", requirePerm("stock.adjust"), ah(async (req, res) => {
   if (!reason) e.reason = "required";
   if (b.length === "" || b.length == null || !Number.isFinite(length) || length < 0 || (kind !== "measured" && length === 0)) e.length = "invalidAmount";
   if (Object.keys(e).length) throw badRequest(e);
-  const meters = toMeters(length, b.lengthUnit === "yard" ? "yard" : "meter");
+  const typed = toMeters(length, b.lengthUnit === "yard" ? "yard" : "meter");
   const result = await withTx(async (conn) => {
     const [[row]] = await conn.query("SELECT product_id FROM fabric_rolls WHERE id = ? AND business_id = ?", [id(req.params.id), req.business.id]);
     if (!row) throw badRequest({ rollId: "rollNotFound" });
     const product = (await lockProducts(conn, req.business.id, [row.product_id])).get(row.product_id);
     const r = await lockRoll(conn, { businessId: req.business.id, product, rollId: id(req.params.id), statuses: kind === "found" || kind === "measured" ? ["available", "finished"] : ["available"] });
     const before = units(r.remaining);
+    const meters = kind === "found" ? typed : snapLength(typed, num(r.remaining));
     let after;
     if (kind === "measured") after = units(meters);
     else if (kind === "found") after = before + units(meters);
@@ -173,13 +194,14 @@ router.post("/:id/inspect", requirePerm("stock.adjust"), ah(async (req, res) => 
 router.get("/report", requirePerm("reports.view"), ah(async (req, res) => {
   const bid = req.business.id;
   const r = range(req.query, 30);
+  const at = req.branch?.filterId ? Number(req.branch.filterId) : null;
   const [lines] = await pool.query(
     `SELECT x.roll_id, ro.roll_code, ${NAME} product_name, s.id supplier_id, s.name supplier_name, x.qty, x.revenue, x.cost FROM (
         SELECT e.roll_id, si.qty, si.line_total revenue, si.qty * si.unit_cost cost FROM roll_events e JOIN sale_items si ON si.id = e.item_id JOIN sales sa ON sa.id = si.sale_id
-         WHERE e.event = 'sold' AND e.ref_type = 'sale' AND sa.business_id = ? AND sa.status <> 'cancelled' AND sa.sold_at BETWEEN ? AND ?
+         WHERE e.event = 'sold' AND e.ref_type = 'sale' AND sa.business_id = ? AND sa.status <> 'cancelled' AND sa.sold_at BETWEEN ? AND ?${at ? ` AND sa.branch_id = ${at}` : ""}
         UNION ALL
         SELECT e.roll_id, ii.qty, ii.line_total, ii.qty * ii.unit_cost FROM roll_events e JOIN invoice_items ii ON ii.id = e.item_id JOIN invoices iv ON iv.id = ii.invoice_id
-         WHERE e.event = 'sold' AND e.ref_type = 'invoice' AND iv.business_id = ? AND iv.status NOT IN ('draft', 'cancelled') AND iv.issue_date BETWEEN ? AND ?
+         WHERE e.event = 'sold' AND e.ref_type = 'invoice' AND iv.business_id = ? AND iv.status NOT IN ('draft', 'cancelled') AND iv.issue_date BETWEEN ? AND ?${at ? ` AND iv.branch_id = ${at}` : ""}
       ) x JOIN fabric_rolls ro ON ro.id = x.roll_id JOIN products p ON p.id = ro.product_id LEFT JOIN suppliers s ON s.id = ro.supplier_id`,
     [bid, r.start, r.end, bid, r.from, r.to]);
   const group = (key, label) => {
@@ -196,8 +218,8 @@ router.get("/report", requirePerm("reports.view"), ah(async (req, res) => {
     `SELECT s.id, s.name, COUNT(*) rolls, SUM(r.declared_length) declared, SUM(r.verified_length) verified,
             -- at the price the supplier billed per meter (the purchase line), not the roll's cost (which spreads the bill over the verified length)
             SUM((r.declared_length - r.verified_length) * COALESCE((SELECT MAX(pi.unit_cost) FROM purchase_items pi WHERE pi.purchase_id = r.purchase_id AND pi.product_id = r.product_id), r.cost_per_meter, 0)) value
-       FROM fabric_rolls r LEFT JOIN suppliers s ON s.id = r.supplier_id
-      WHERE r.business_id = ? AND r.source = 'purchase' AND r.declared_length > r.verified_length AND r.received_at BETWEEN ? AND ?
+       FROM fabric_rolls r LEFT JOIN suppliers s ON s.id = r.supplier_id LEFT JOIN purchases pb ON pb.id = r.purchase_id
+      WHERE r.business_id = ? AND r.source = 'purchase' AND r.declared_length > r.verified_length AND r.received_at BETWEEN ? AND ?${at ? ` AND pb.branch_id = ${at}` : ""}
       GROUP BY s.id, s.name ORDER BY value DESC`, [bid, r.start, r.end]);
   res.json({
     range: r,
@@ -223,7 +245,7 @@ router.put("/:id/details", ah(async (req, res) => {
     const override = priceGiven ? (price === null ? null : round4(price)) : r.price_override;
     await conn.query("UPDATE fabric_rolls SET dye_lot = ?, price_override = ? WHERE id = ?", [dyeLot, override, r.id]);
     await rollEvent(conn, r.id, { event: "details", remaining: num(r.remaining), refType: "stock", locationId: r.location_id, userId: req.user.id,
-      note: [dyeLot !== r.dye_lot ? `dye lot ${dyeLot || "—"}` : null, priceGiven ? `price ${override === null ? "product price" : override} / m` : null].filter(Boolean).join(" · ") || null });
+      note: [dyeLot !== r.dye_lot ? `dye lot ${dyeLot || "—"}` : null, priceGiven ? `price ${override === null ? "product price" : `${round2(override * Number(YARD))} / yd`}` : null].filter(Boolean).join(" · ") || null });
     await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "roll.details", entity: "roll", entityId: r.id,
       meta: { roll: r.roll_code, dyeLot: { from: r.dye_lot, to: dyeLot }, price: { from: r.price_override === null ? null : num(r.price_override), to: override } }, ip: req.ip });
   });
@@ -243,15 +265,16 @@ router.post("/:id/reserve", canHold, ah(async (req, res) => {
   if (!Number.isFinite(length) || length <= 0) e.length = "invalidAmount";
   if (!holder) e.for = "required";
   if (Object.keys(e).length) throw badRequest(e);
-  const meters = toMeters(length, b.lengthUnit === "yard" ? "yard" : "meter");
+  const typed = toMeters(length, b.lengthUnit === "yard" ? "yard" : "meter");
   const r = await withTx(async (conn) => {
     const roll = await lockRoll(conn, { businessId: req.business.id, product: null, rollId: id(req.params.id) });
+    const meters = snapLength(typed, freeLength(roll));
     const held = units(roll.reserved || 0) + units(meters);
     if (held > units(roll.remaining)) throw conflict("rollTooShort", { roll: roll.roll_code, available: toNumber(units(roll.remaining) - units(roll.reserved || 0)) });
     const reserved = toNumber(held);
     const ref = num(roll.reserved || 0) > 0 && roll.reserved_ref ? `${roll.reserved_ref}; ${holder}`.slice(0, 80) : holder;
     await conn.query("UPDATE fabric_rolls SET reserved = ?, reserved_ref = ? WHERE id = ?", [reserved, ref, roll.id]);
-    await rollEvent(conn, roll.id, { event: "reserved", remaining: num(roll.remaining), refType: "stock", locationId: roll.location_id, userId: req.user.id, note: `${meters} m for ${holder}` });
+    await rollEvent(conn, roll.id, { event: "reserved", remaining: num(roll.remaining), refType: "stock", locationId: roll.location_id, userId: req.user.id, note: `${yardText(meters)} for ${holder}` });
     await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "roll.reserved", entity: "roll", entityId: roll.id, meta: { roll: roll.roll_code, meters, for: holder }, ip: req.ip });
     return { reserved, available: toNumber(units(roll.remaining) - held) };
   });
@@ -262,7 +285,7 @@ router.post("/:id/release", canHold, ah(async (req, res) => {
     const roll = await lockRoll(conn, { businessId: req.business.id, product: null, rollId: id(req.params.id), statuses: ["available", "pending_inspection"] });
     if (!(num(roll.reserved) > 0)) throw conflict("notReserved");
     await conn.query("UPDATE fabric_rolls SET reserved = 0, reserved_ref = NULL WHERE id = ?", [roll.id]);
-    await rollEvent(conn, roll.id, { event: "released", remaining: num(roll.remaining), refType: "stock", locationId: roll.location_id, userId: req.user.id, note: `${num(roll.reserved)} m (${roll.reserved_ref || ""})` });
+    await rollEvent(conn, roll.id, { event: "released", remaining: num(roll.remaining), refType: "stock", locationId: roll.location_id, userId: req.user.id, note: `${yardText(num(roll.reserved))} (${roll.reserved_ref || ""})` });
     await audit(conn, { businessId: req.business.id, userId: req.user.id, action: "roll.released", entity: "roll", entityId: roll.id, meta: { roll: roll.roll_code, meters: num(roll.reserved) }, ip: req.ip });
   });
   res.json({ code: "saved" });
@@ -286,7 +309,7 @@ router.post("/count", requirePerm("stock.adjust"), ah(async (req, res) => {
       if (!row) throw badRequest({ [`counts.${i}.rollId`]: "rollNotFound" });
       const product = (await lockProducts(conn, req.business.id, [row.product_id])).get(row.product_id);
       const r = await lockRoll(conn, { businessId: req.business.id, product, rollId: id(c.rollId), locationId: id(b.locationId) || null, statuses: ["available", "finished"], field: `counts.${i}.rollId` });
-      const after = units(toMeters(Number(c.length), unit));
+      const after = units(snapLength(toMeters(Number(c.length), unit), num(r.remaining)));
       const change = toNumber(after - units(r.remaining));
       if (change === 0) continue;
       if (after < units(r.reserved || 0)) throw badRequest({ [`counts.${i}.length`]: "belowReserved" });

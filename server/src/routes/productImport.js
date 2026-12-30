@@ -30,7 +30,7 @@ const MAX_PHOTO_BYTES = 150 * 1024 * 1024;    // photos kept for one import (mem
 const fileUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 1 } });
 const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * MAX_IMAGE_BYTES, files: 40 } });   // over 2 MB: skipped one by one (with the reason)
 
-const ctxOf = (req) => ({ business: req.business, user: req.user, ip: req.ip });
+const ctxOf = (req) => ({ business: req.business, user: req.user, ip: req.ip, locationId: req.branch?.locationId });
 const fieldsOf = (req) => importFields(req.business.profile);
 const session = (req, token) => {
   const s = getSession(token, req.business.id, req.user.id);

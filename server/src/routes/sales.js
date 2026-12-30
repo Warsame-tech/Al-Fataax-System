@@ -11,7 +11,7 @@ import { isTracked, sellDevices, returnSoldDevices, deviceLabel } from "../lib/d
 import { createWarranties, voidWarranties } from "../lib/warranties.js";
 import { defaultLocationId } from "../lib/stock.js";
 import { currentRates, weightPrice, unsellable } from "../lib/jewelry.js";
-import { isRoll, toMeters, YARD, attachRolls, cutFromRoll, returnCuts, cutsByItem, returnLength } from "../lib/rolls.js";
+import { isRoll, toMeters, YARD, attachRolls, cutFromRoll, returnCuts, cutsByItem, returnLength, snapLength, freeLength } from "../lib/rolls.js";
 import { viaRecipe, consumeForSale, restoreConsumption } from "../lib/food.js";
 import { activePromotions, applyPromotions, checkDiscount, readApproval } from "../lib/promotions.js";
 import { branchSql, branchLocation } from "../lib/branches.js";
@@ -56,6 +56,7 @@ export function fabricPrice(p, roll, unit, per, priceList) {
 export function priceLines(items, products, { user, userId = null, priceList = "retail", rates = null, priceApprover = null }) {
   const lines = [];
   const errors = {};
+  const cut = new Map();   // roll id → meters cut by the lines before (two cuts of one roll on a receipt)
   items.forEach((it, i) => {
     const p = products.get(it.productId);
     const qty = quantity(it.qty);
@@ -85,6 +86,10 @@ export function priceLines(items, products, { user, userId = null, priceList = "
         baseQty = per;
       } else if (unit === "yard") { per = Number(YARD); baseQty = toMeters(qty, "yard"); }
       else baseQty = Math.round(qty * 10000) / 10000;
+      if (it.roll) {
+        baseQty = snapLength(baseQty, freeLength(it.roll) - (cut.get(it.roll.id) || 0));   // the last yards of a roll finish it exactly
+        cut.set(it.roll.id, (cut.get(it.roll.id) || 0) + baseQty);
+      }
       // shortest length the shop cuts (a whole roll is always allowed)
       if (unit !== "roll" && p.min_cut !== null && p.min_cut !== undefined && baseQty < num(p.min_cut) - 0.00005) { errors[`items.${i}.qty`] = "belowMinCut"; return; }
     } else {
@@ -107,9 +112,11 @@ export function priceLines(items, products, { user, userId = null, priceList = "
     if (isTracked(p) && (unit || !Number.isInteger(baseQty))) { errors[`items.${i}.qty`] = "wholeUnits"; return; }
     // never below the cost price (per base unit; fabric: the roll's own cost per meter) — for everyone, with or without approval
     const cost = roll && it.roll?.cost_per_meter != null ? num(it.roll.cost_per_meter) : num(p.cost_price);
-    if (!kept && cost > 0 && unitPrice / per < cost - 0.00005) { errors[`items.${i}.unitPrice`] = "belowCost"; return; }
+    // a price per yard compared with a cost per meter: each is rounded once, so equal amounts may differ by 0.0001
+    const tol = roll ? 0.00011 : 0.00005;
+    if (!kept && cost > 0 && unitPrice / per < cost - tol) { errors[`items.${i}.unitPrice`] = "belowCost"; return; }
     // minimum selling price (per base unit): below it only with prices.approve or a manager's approval
-    const belowMin = !kept && p.min_price !== null && p.min_price !== undefined && unitPrice / per < num(p.min_price) - 0.00005;
+    const belowMin = !kept && p.min_price !== null && p.min_price !== undefined && unitPrice / per < num(p.min_price) - tol;
     const approvedBy = !belowMin ? null : can(user, "prices.approve") ? userId : priceApprover;
     if (belowMin && !approvedBy) { errors[`items.${i}.unitPrice`] = "belowMinPrice"; return; }
     const warrantyMonths = it.warrantyMonths === undefined || it.warrantyMonths === null || it.warrantyMonths === "" ? null : Number(it.warrantyMonths);
@@ -521,7 +528,7 @@ router.post("/:id/return-length", requirePerm("sales.cancel"), ah(async (req, re
   if (!id(b.itemId)) e.itemId = "required";
   if (!Number.isFinite(length) || length <= 0) e.length = "invalidAmount";
   if (Object.keys(e).length) throw badRequest(e);
-  const meters = toMeters(length, b.lengthUnit === "yard" ? "yard" : "meter");
+  let meters = toMeters(length, b.lengthUnit === "yard" ? "yard" : "meter");
   const bid = req.business.id;
   const uid = req.user.id;
   const result = await withTx(async (conn) => {
@@ -533,6 +540,7 @@ router.post("/:id/return-length", requirePerm("sales.cancel"), ah(async (req, re
     if (!isRoll(product)) throw badRequest({ itemId: "notFabric" });
     const loc = await branchLocation(conn, bid, s.branch_id);
     const back = await returnLength(conn, { businessId: bid, refType: "sale", refId: s.id, itemId: it.id, meters, locationId: loc, userId: uid, note: reason });
+    meters = back.meters;
     await moveStock(conn, { businessId: bid, userId: uid, product, qtyChange: meters, type: "return_in", refType: "sale", refId: s.id, locationId: loc, note: reason, devices: true });
     // the share of the line, and of the receipt's discount and VAT, that comes back
     const part = num(it.qty) > 0 ? meters / num(it.qty) : 1;

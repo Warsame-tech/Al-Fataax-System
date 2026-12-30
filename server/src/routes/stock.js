@@ -3,14 +3,15 @@ import { Router } from "express";
 import { pool } from "../config/db.js";
 import { requireAuth, audit } from "../middleware/auth.js";
 import { can, requirePerm } from "../lib/permissions.js";
-import { ah, text, optText, id, quantity, withTx, ensureOwned, badRequest, conflict, num, round2, range } from "../lib/http.js";
+import { ah, text, optText, id, quantity, withTx, ensureOwned, badRequest, conflict, num, round2, range, HttpError } from "../lib/http.js";
 import { lockProducts, moveStock } from "../lib/ledger.js";
 import { defaultLocationId, activeLocation } from "../lib/stock.js";
 import { productName } from "../lib/productName.js";
 import { readBatch } from "../lib/batches.js";
 import { isTracked, readNewDevices, addDevices, pickDevices, updateDevices } from "../lib/devices.js";
-import { isRoll, readNewRolls, addRolls, sumMeters, lockRoll, rollEvent, rollValues, averageRollCost, cutOffPiece, toMeters, refreshRollCost } from "../lib/rolls.js";
+import { isRoll, readNewRolls, addRolls, sumMeters, lockRoll, rollEvent, rollValues, averageRollCost, cutOffPiece, toMeters, toYards, refreshRollCost, snapLength, freeLength } from "../lib/rolls.js";
 import { recordOpening } from "../lib/opening.js";
+import { locationSql } from "../lib/branches.js";
 
 /*
  * Stock Management (module "stock").
@@ -37,6 +38,15 @@ const pageOf = (q) => {
 };
 const canSee = (req, res, next) => (can(req.user, "stock.view") || can(req.user, "products.view") ? next() : res.status(403).json({ code: "forbidden" }));
 
+/*
+ * Fabric businesses keep each branch's rolls apart: with no location chosen, the lists show the branch being looked at,
+ * and staff tied to branches see and move only their own branches' stock (other business types: as before, every location).
+ */
+const inBranch = (req, loc = null) => (req.business.profile.fabric ? locationSql(req, loc ? req.branch?.only : req.branch?.filterId ?? null) : "");
+const ownLocation = (req, l) => !req.business.profile.fabric || !req.branch?.only || req.branch.only.includes(l.branch_id ?? req.branch.mainId);
+/* totals over several products count rolls in yards, as the screens show them */
+const COUNTED = (q) => `IF(p.tracking = 'roll', ${q} / 0.9144, ${q})`;
+
 /* Low-stock rule: a location's own alert level when set, otherwise the product's Low Stock Alert Level. */
 const ALERT = "COALESCE(ps.alert_level, p.min_stock)";
 const STATUS_SQL = `CASE WHEN COALESCE(ps.qty,0) < 0 THEN 'negative' WHEN COALESCE(ps.qty,0) = 0 THEN 'out'
@@ -47,12 +57,13 @@ router.get("/locations", canSee, ah(async (req, res) => {
   const bid = req.business.id;
   await defaultLocationId(pool, bid);
   const [rows] = await pool.query(
-    `SELECT l.*, br.name branch_name, (SELECT COALESCE(SUM(ps.qty),0) FROM product_stock ps WHERE ps.location_id = l.id) units,
+    `SELECT l.*, br.name branch_name, (SELECT COALESCE(SUM(${COUNTED("ps.qty")}),0) FROM product_stock ps JOIN products p ON p.id = ps.product_id WHERE ps.location_id = l.id) units,
             (SELECT COUNT(*) FROM product_stock ps WHERE ps.location_id = l.id AND ps.qty <> 0) products
        FROM stock_locations l LEFT JOIN branches br ON br.id = l.branch_id WHERE l.business_id = ? ORDER BY l.is_default DESC, l.is_active DESC, l.name`, [bid]);
   res.json({ locations: rows.map((l) => ({
     id: l.id, name: l.name, kind: l.kind, address: l.address || "", isDefault: Boolean(l.is_default), isActive: Boolean(l.is_active),
-    units: num(l.units), products: num(l.products), branchId: l.branch_id, branch: l.branch_name || null
+    units: q4(l.units), products: num(l.products), branchId: l.branch_id, branch: l.branch_name || null,
+    own: ownLocation(req, l), selling: Boolean(req.business.profile.fabric && l.id === req.branch?.locationId)
   })) });
 }));
 
@@ -106,6 +117,7 @@ router.get("/current", requirePerm("stock.view"), ah(async (req, res) => {
   const params = [bid];
   const loc = id(req.query.locationId);
   if (loc) { where.push("l.id = ?"); params.push(loc); }
+  if (inBranch(req, loc)) where.push(inBranch(req, loc).slice(5));
   const q = text(req.query.q, 80);
   if (q) { where.push("(CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) LIKE ? OR p.sku = ? OR p.barcode = ?)"); params.push(`%${q}%`, q, q); }
   if (id(req.query.categoryId)) { where.push("p.category_id = ?"); params.push(id(req.query.categoryId)); }
@@ -119,7 +131,7 @@ router.get("/current", requirePerm("stock.view"), ah(async (req, res) => {
    WHERE ${where.join(" AND ")}`;
   const [[count]] = await pool.query(`SELECT COUNT(*) n ${from}`, params);
   const [rows] = await pool.query(
-    `SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, p.barcode, p.image_path, p.unit, p.min_stock, p.cost_price, c.name category,
+    `SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, p.barcode, p.image_path, p.unit, p.tracking, p.min_stock, p.cost_price, c.name category,
             l.id location_id, l.name location_name, COALESCE(ps.qty,0) qty, ps.alert_level, ${STATUS_SQL} status,
             (SELECT MAX(m.created_at) FROM stock_movements m WHERE m.product_id = p.id AND m.location_id = l.id) last_move
        ${from} ORDER BY FIELD(${STATUS_SQL}, 'negative','out','low','in'), p.name, l.name LIMIT ? OFFSET ?`,
@@ -127,7 +139,7 @@ router.get("/current", requirePerm("stock.view"), ah(async (req, res) => {
   res.json({
     page, pageSize, total: Number(count.n),
     rows: rows.map((r) => ({
-      productId: r.id, name: r.name, sku: r.sku, barcode: r.barcode, imagePath: r.image_path, unit: r.unit, category: r.category,
+      productId: r.id, name: r.name, sku: r.sku, barcode: r.barcode, imagePath: r.image_path, unit: r.unit, tracking: r.tracking || "qty", category: r.category,
       locationId: r.location_id, location: r.location_name, qty: num(r.qty), available: num(r.qty),
       alertLevel: r.alert_level === null ? num(r.min_stock) : num(r.alert_level), alertSource: r.alert_level === null ? "product" : "location",
       status: r.status, lastMovementAt: r.last_move, value: can(req.user, "costs.view") ? round2(num(r.qty) * num(r.cost_price)) : null
@@ -183,6 +195,8 @@ router.post("/opening", requirePerm("stock.add"), ah(async (req, res) => {
   const bid = req.business.id;
   if (!id(b.productId)) throw badRequest({ productId: "required" });
   const result = await withTx(async (conn) => {
+    const at = await activeLocation(conn, bid, id(b.locationId));
+    if (at && !ownLocation(req, at)) throw new HttpError(403, "forbidden");
     const products = await lockProducts(conn, bid, [id(b.productId)]);
     return recordOpening(conn, { businessId: bid, userId: req.user.id, ip: req.ip, product: products.get(id(b.productId)), b });
   });
@@ -207,6 +221,7 @@ router.post("/add", requirePerm("stock.add"), ah(async (req, res) => {
   const result = await withTx(async (conn) => {
     const loc = await activeLocation(conn, bid, id(b.locationId));
     if (!loc) throw badRequest({ locationId: "required" });
+    if (!ownLocation(req, loc)) throw new HttpError(403, "forbidden");
     const supplierId = id(b.supplierId);
     if (supplierId) await ensureOwned(conn, "suppliers", supplierId, bid);
     const products = await lockProducts(conn, bid, items.map((x) => x.productId));
@@ -261,6 +276,7 @@ router.post("/adjust", requirePerm("stock.adjust"), ah(async (req, res) => {
   const result = await withTx(async (conn) => {
     const loc = await activeLocation(conn, bid, id(b.locationId));
     if (!loc) throw badRequest({ locationId: "required" });
+    if (!ownLocation(req, loc)) throw new HttpError(403, "forbidden");
     const products = await lockProducts(conn, bid, [id(b.productId)]);
     const product = products.get(id(b.productId));
     if (isRoll(product)) throw conflict("rollsAdjustOnRolls", { product: productName(product) });   // per roll: damage, waste, measured length…
@@ -311,6 +327,7 @@ router.post("/transfer", requirePerm("stock.transfer"), ah(async (req, res) => {
     const to = await activeLocation(conn, bid, id(b.toLocationId));
     if (!from) throw badRequest({ fromLocationId: "required" });
     if (!to) throw badRequest({ toLocationId: "required" });
+    if (!ownLocation(req, from)) throw new HttpError(403, "forbidden");   // out of the staff's own branch only
     // between branches: only staff allowed to (branches.transfer); the transfer stays in both branches' history
     if (from.branch_id && to.branch_id && from.branch_id !== to.branch_id && !can(req.user, "branches.transfer")) throw conflict("branchTransferNotAllowed");
     const ref = `TR-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
@@ -322,7 +339,9 @@ router.post("/transfer", requirePerm("stock.transfer"), ah(async (req, res) => {
       const rolls = [];
       // fabric: part of one roll (cut: { rollId, length, lengthUnit }) becomes a new roll at the other location
       if (isRoll(product) && x.cut) {
-        const meters = toMeters(Number(x.cut.length), x.cut.lengthUnit === "yard" ? "yard" : "meter");
+        const [[whole]] = await conn.query("SELECT remaining, reserved FROM fabric_rolls WHERE id = ? AND business_id = ? FOR UPDATE", [id(x.cut.rollId), bid]);
+        const typed = toMeters(Number(x.cut.length), x.cut.lengthUnit === "yard" ? "yard" : "meter");
+        const meters = whole ? snapLength(typed, freeLength(whole)) : typed;
         if (!Number.isFinite(meters) || meters <= 0) throw badRequest({ [`items.${i}.cut.length`]: "invalidAmount" });
         const common = { businessId: bid, userId: req.user.id, product, refType: "transfer", reason: "transfer", reference: optText(b.reference, 80) || ref, transferRef: ref, note: optText(b.notes, 255), devices: true };
         const m = await moveStock(conn, { ...common, qtyChange: -meters, type: "transfer_out", locationId: from.id });
@@ -360,6 +379,8 @@ router.get("/movements", requirePerm("stock.view"), ah(async (req, res) => {
   const params = [bid];
   if (id(req.query.productId)) { where.push("m.product_id = ?"); params.push(id(req.query.productId)); }
   if (id(req.query.locationId)) { where.push("m.location_id = ?"); params.push(id(req.query.locationId)); }
+  const places = inBranch(req, id(req.query.locationId));
+  if (places) { where.push(`m.location_id IN (SELECT l.id FROM stock_locations l WHERE l.business_id = ?${places})`); params.push(bid); }
   if (req.query.type) { where.push("m.type = ?"); params.push(text(req.query.type, 30)); }
   if (req.query.from || req.query.to) { const r = range(req.query, 30); where.push("m.created_at BETWEEN ? AND ?"); params.push(r.start, r.end); }
   const q = text(req.query.q, 80);
@@ -367,7 +388,7 @@ router.get("/movements", requirePerm("stock.view"), ah(async (req, res) => {
   const from = `FROM stock_movements m JOIN products p ON p.id = m.product_id AND p.business_id = m.business_id WHERE ${where.join(" AND ")}`;
   const [[count]] = await pool.query(`SELECT COUNT(*) n ${from}`, params);
   const [rows] = await pool.query(
-    `SELECT m.*, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) product_name, p.sku, p.unit product_unit, l.name location_name, u.full_name user_name, s.name supplier_name,
+    `SELECT m.*, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) product_name, p.sku, p.unit product_unit, p.tracking, l.name location_name, u.full_name user_name, s.name supplier_name,
             (SELECT r.id FROM stock_movements r WHERE r.reversal_of = m.id LIMIT 1) reversed_by
        ${from.replace("WHERE", `LEFT JOIN stock_locations l ON l.id = m.location_id
        LEFT JOIN users u ON u.id = m.user_id
@@ -378,7 +399,7 @@ router.get("/movements", requirePerm("stock.view"), ah(async (req, res) => {
     movements: rows.map((m) => ({
       id: m.id, productId: m.product_id, product: m.product_name, sku: m.sku, location: m.location_name, locationId: m.location_id,
       type: m.type, change: num(m.qty_change), before: m.balance_before === null ? null : num(m.balance_before),
-      after: m.balance_after === null ? null : num(m.balance_after), unit: m.unit || m.product_unit,
+      after: m.balance_after === null ? null : num(m.balance_after), unit: m.unit || m.product_unit, tracking: m.tracking || "qty",
       value: m.unit_cost === null ? null : round2(num(m.qty_change) * num(m.unit_cost)),
       reason: m.reason, reference: m.reference, supplier: m.supplier_name, notes: m.note, refType: m.ref_type, refId: m.ref_id,
       transferRef: m.transfer_ref, reversalOf: m.reversal_of, reversedBy: m.reversed_by, user: m.user_name, at: m.created_at,
@@ -421,14 +442,14 @@ router.post("/movements/:id/reverse", requirePerm("stock.adjust"), ah(async (req
 router.get("/low", requirePerm("stock.view"), ah(async (req, res) => {
   const bid = req.business.id;
   const [rows] = await pool.query(
-    `SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, p.unit, p.image_path, l.id location_id, l.name location_name, ps.qty, ${ALERT} level,
+    `SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, p.unit, p.tracking, p.image_path, l.id location_id, l.name location_name, ps.qty, ${ALERT} level,
             (ps.alert_level IS NOT NULL) own_level
        FROM product_stock ps JOIN products p ON p.id = ps.product_id AND p.business_id = ps.business_id
        JOIN stock_locations l ON l.id = ps.location_id AND l.is_active = 1
-      WHERE ps.business_id = ? AND p.is_active = 1 AND ps.qty <= ${ALERT} AND (ps.alert_level IS NOT NULL OR l.is_default = 1)
+      WHERE ps.business_id = ? AND p.is_active = 1 AND ps.qty <= ${ALERT} AND (ps.alert_level IS NOT NULL OR l.is_default = 1)${inBranch(req)}
       ORDER BY (ps.qty <= 0) DESC, ps.qty, p.name`, [bid]);
   res.json({ items: rows.map((r) => ({
-    productId: r.id, name: r.name, sku: r.sku, unit: r.unit, imagePath: r.image_path, locationId: r.location_id, location: r.location_name,
+    productId: r.id, name: r.name, sku: r.sku, unit: r.unit, tracking: r.tracking || "qty", imagePath: r.image_path, locationId: r.location_id, location: r.location_name,
     qty: num(r.qty), alertLevel: num(r.level), alertSource: r.own_level ? "location" : "product", status: num(r.qty) < 0 ? "negative" : num(r.qty) === 0 ? "out" : "low"
   })) });
 }));
@@ -440,25 +461,26 @@ router.get("/valuation", requirePerm("stock.view"), ah(async (req, res) => {
   const bid = req.business.id;
   const loc = id(req.query.locationId);
   const [rows] = await pool.query(
-    `SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, p.unit, p.cost_price, p.selling_price, l.id location_id, l.name location_name, ps.qty
+    `SELECT p.id, CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, p.sku, p.unit, p.tracking, p.cost_price, p.selling_price, l.id location_id, l.name location_name, ps.qty
        FROM product_stock ps JOIN products p ON p.id = ps.product_id AND p.business_id = ps.business_id
        JOIN stock_locations l ON l.id = ps.location_id
-      WHERE ps.business_id = ? AND ps.qty <> 0 ${loc ? "AND l.id = ?" : ""} ORDER BY l.is_default DESC, l.name, p.name`, loc ? [bid, loc] : [bid]);
+      WHERE ps.business_id = ? AND ps.qty <> 0 ${loc ? "AND l.id = ?" : ""}${inBranch(req, loc)} ORDER BY l.is_default DESC, l.name, p.name`, loc ? [bid, loc] : [bid]);
   // fabric sold from rolls: each roll at its own purchase cost
   const rolls = req.business.profile.fabric ? await rollValues(pool, bid) : new Map();
   const items = rows.map((r) => {
     const rollValue = rolls.get(`${r.id}|${r.location_id}`);
     const costValue = rollValue === undefined ? round2(num(r.qty) * num(r.cost_price)) : round2(rollValue);
     return {
-      productId: r.id, name: r.name, sku: r.sku, unit: r.unit, location: r.location_name, locationId: r.location_id, qty: num(r.qty),
+      productId: r.id, name: r.name, sku: r.sku, unit: r.unit, tracking: r.tracking || "qty", location: r.location_name, locationId: r.location_id, qty: num(r.qty),
       costPrice: rollValue === undefined || !num(r.qty) ? num(r.cost_price) : q4(rollValue / num(r.qty)), sellingPrice: num(r.selling_price),
       costValue, retailValue: round2(num(r.qty) * num(r.selling_price))
     };
   });
+  const counted = (i) => (i.tracking === "roll" ? toYards(i.qty) : i.qty);   // rolls are counted in yards
   const byLocation = {};
   for (const i of items) {
     const b = (byLocation[i.locationId] ||= { locationId: i.locationId, location: i.location, units: 0, costValue: 0, retailValue: 0 });
-    b.units = q4(b.units + i.qty); b.costValue = round2(b.costValue + i.costValue); b.retailValue = round2(b.retailValue + i.retailValue);
+    b.units = q4(b.units + counted(i)); b.costValue = round2(b.costValue + i.costValue); b.retailValue = round2(b.retailValue + i.retailValue);
   }
   const totals = Object.values(byLocation).reduce((t, b) => ({ units: q4(t.units + b.units), costValue: round2(t.costValue + b.costValue), retailValue: round2(t.retailValue + b.retailValue) }), { units: 0, costValue: 0, retailValue: 0 });
   // without costs.view: retail values only
@@ -475,21 +497,23 @@ router.get("/report", requirePerm("stock.view"), ah(async (req, res) => {
   const r = range(req.query, 30);
   const loc = id(req.query.locationId);
   const params = [bid, r.start, r.end, ...(loc ? [loc] : [])];
+  const places = inBranch(req, loc);
+  const at = places ? ` AND m.location_id IN (SELECT l.id FROM stock_locations l WHERE l.business_id = ${Number(bid)}${places})` : "";
   const [rows] = await pool.query(
-    `SELECT m.type, COUNT(*) moves, SUM(CASE WHEN m.qty_change > 0 THEN m.qty_change ELSE 0 END) qty_in,
-            SUM(CASE WHEN m.qty_change < 0 THEN -m.qty_change ELSE 0 END) qty_out, SUM(m.qty_change * COALESCE(m.unit_cost, 0)) value
-       FROM stock_movements m WHERE m.business_id = ? AND m.created_at BETWEEN ? AND ? ${loc ? "AND m.location_id = ?" : ""}
+    `SELECT m.type, COUNT(*) moves, SUM(CASE WHEN m.qty_change > 0 THEN ${COUNTED("m.qty_change")} ELSE 0 END) qty_in,
+            SUM(CASE WHEN m.qty_change < 0 THEN ${COUNTED("-m.qty_change")} ELSE 0 END) qty_out, SUM(m.qty_change * COALESCE(m.unit_cost, 0)) value
+       FROM stock_movements m JOIN products p ON p.id = m.product_id WHERE m.business_id = ? AND m.created_at BETWEEN ? AND ? ${loc ? "AND m.location_id = ?" : ""}${at}
       GROUP BY m.type ORDER BY m.type`, params);
   const [losses] = await pool.query(
-    `SELECT CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, m.reason, SUM(-m.qty_change) qty, SUM(-m.qty_change * COALESCE(m.unit_cost, 0)) value
+    `SELECT CONCAT_WS(' ', p.name, NULLIF(p.size, ''), NULLIF(p.shade, ''), NULLIF(p.fragrance, ''), NULLIF(p.formula, ''), NULLIF(p.pack_size, '')) name, m.reason, SUM(${COUNTED("-m.qty_change")}) qty, SUM(-m.qty_change * COALESCE(m.unit_cost, 0)) value
        FROM stock_movements m JOIN products p ON p.id = m.product_id
-      WHERE m.business_id = ? AND m.created_at BETWEEN ? AND ? ${loc ? "AND m.location_id = ?" : ""}
+      WHERE m.business_id = ? AND m.created_at BETWEEN ? AND ? ${loc ? "AND m.location_id = ?" : ""}${at}
         AND m.qty_change < 0 AND m.type IN ('damaged','adjustment','count')
       GROUP BY p.id, m.reason ORDER BY value DESC LIMIT 10`, params);
   res.json({
     range: r,
-    byType: rows.map((x) => ({ type: x.type, moves: Number(x.moves), qtyIn: num(x.qty_in), qtyOut: num(x.qty_out), value: round2(num(x.value)) })),
-    losses: losses.map((x) => ({ name: x.name, reason: x.reason, qty: num(x.qty), value: round2(num(x.value)) }))
+    byType: rows.map((x) => ({ type: x.type, moves: Number(x.moves), qtyIn: q4(x.qty_in), qtyOut: q4(x.qty_out), value: round2(num(x.value)) })),
+    losses: losses.map((x) => ({ name: x.name, reason: x.reason, qty: q4(x.qty), value: round2(num(x.value)) }))
   });
 }));
 
