@@ -153,7 +153,6 @@ function FabricFields({ f, setF, set, yd, setYd, err, cat, L, suppliers, units, 
           <Field label={t("ui.products.sku")} error={err.sku} hint={err.sku === "duplicate" && usedBy ? fill(t("ui.products.skuUsedBy"), { name: usedBy }) : undefined}>
             <input className="input" value={f.sku} onChange={set("sku")} placeholder={t("ui.products.sku")} />
           </Field>
-          {pick("brand", asOptions(cat.brands))}
           {plain(L("formula"), "formula")}
           {plain(L("modelNumber"), "modelNumber")}
           {plain(L("genericName"), "genericName", { placeholder: t("ui.products.compositionPh") })}
