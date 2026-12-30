@@ -213,6 +213,7 @@ const en = {
     events: { received: "Received for inspection", inspected: "Inspected and valued", approved: "Approved", paid: "Paid", rejected: "Rejected", scrap: "Kept as scrap", for_resale: "Released for resale" }
   },
   fabric: {
+    moreDetails: "More details", lessDetails: "Hide details", rollLength: "Length of each roll",
     rollUnitHint: "Sold from rolls: each roll has its own ID, length and cost. Stock is counted in yards (meters are shown too).", rollUnitLocked: "This product has stock, so it can't be switched to or from Roll.",
     rollSection: "Roll details (per yard)", costPerYard: "Cost per yard", costPerYardHint: "What one yard of this fabric costs you. Each roll can also have its own cost when it comes in.",
     avgCostYardHint: "Average cost of the rolls in stock. Each roll keeps its own cost for sales.", pricePerYard: "Price per yard",
@@ -1270,6 +1271,7 @@ const so = {
     events: { received: "Loo qaatay baaritaan", inspected: "La baaray lana qiimeeyay", approved: "La ansixiyay", paid: "La bixiyay", rejected: "La diiday", scrap: "Loo hayaa burbur", for_resale: "Loo sii daayay dib-u-iibin" }
   },
   fabric: {
+    moreDetails: "Faahfaahin dheeraad ah", lessDetails: "Qari faahfaahinta", rollLength: "Dhererka duub kasta",
     rollUnitHint: "Waxaa laga iibiyaa duubab: duub kastaa wuxuu leeyahay ID, dherer iyo qiimo u gaar ah. Kaydka waxaa lagu tiriyaa yaard (mitirkana waa la muujiyaa).", rollUnitLocked: "Alaabtan kayd ayay leedahay, sidaa darteed looma beddeli karo Duub ama Duub lagama beddeli karo.",
     rollSection: "Faahfaahinta duubka (yaardkiiba)", costPerYard: "Qiimaha iibsiga yaardkiiba", costPerYardHint: "Inta hal yaard oo dharkan ah kugu kacdo. Duub kastaa sidoo kale wuxuu yeelan karaa qiimihiisa marka uu yimaado.",
     avgCostYardHint: "Celceliska qiimaha duubabka kaydka ku jira. Duub kastaa iibka wuxuu ku isticmaalaa qiimihiisa.", pricePerYard: "Qiimaha iibka yaardkiiba",

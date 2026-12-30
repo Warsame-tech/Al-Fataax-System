@@ -95,25 +95,88 @@ const metersOf = (yd, lockedCost) => {
     minPrice: perM(yd.minPriceYd), minStock: lenM(yd.minStockYd) };
 };
 
-/* Unit "Roll": cost and prices per yard of the roll, the margin on each, shortest cut and remnant length (yards). */
-function RollSection({ yd, setYd, costEditable, showCost = true, costPerMeter, err }) {
+/*
+ * Fabric shops: a short product form, one list without section titles — name, category, type, colour, width, supplier,
+ * unit, prices and the stock alert. Everything else waits behind "More details" (it opens by itself when one of those
+ * fields needs correcting). Sold from rolls: prices and lengths in yards.
+ */
+const FABRIC_MORE = ["sku", "formula", "gsm", "rollRate", "minCut", "remnantLength", "minPrice", "priceEdit"];
+function FabricFields({ f, setF, set, yd, setYd, err, cat, L, suppliers, units, colorOptions, rollLocked, chooseUnit, costView, costEdit, usedBy }) {
   const { t } = useLanguage();
   const m = useMoney();
-  const set = (k) => (e) => setYd((x) => ({ ...x, [k]: e.target.value }));
-  const cost = !showCost ? 0 : costEditable ? Number(yd.costYard) : r4(costPerMeter * YARD_M);
-  const margin = (k) => (yd[k] !== "" && Number(yd[k]) > 0 && cost > 0 ? fill(t("ui.fabric.marginLine"), { pct: Math.round(((Number(yd[k]) - cost) / Number(yd[k])) * 1000) / 10 }) : null);
+  const [open, setOpen] = useState(false);
+  const more = open || FABRIC_MORE.some((k) => err[k]);
+  const roll = f.tracking === "roll";
+  const num = (label, key, ydKey, error) => (
+    <Field label={label} error={error}>
+      <input className="input" type="number" min="0" step="any" value={roll ? yd[ydKey] : f[key]} onChange={roll ? (e) => setYd((x) => ({ ...x, [ydKey]: e.target.value })) : set(key)} placeholder={label} />
+    </Field>
+  );
+  const pick = (key, options, change = (v) => setF((x) => ({ ...x, [key]: v }))) => (
+    <div className="ff">
+      <span className="ff__label">{L(key)}</span>
+      <SearchSelect freeText value={f[key]} onChange={change} onCreate={change} createLabel={t("ui.common.add")} options={options} placeholder={L(key)} searchPlaceholder={t("ui.common.searchPh")} />
+    </div>
+  );
+  const plain = (label, key, props = {}) => <Field label={label} error={err[key]}><input className="input" value={f[key]} onChange={set(key)} placeholder={label} {...props} /></Field>;
+  const fixedCost = roll ? rollLocked || !costEdit : !costEdit;   // rolls in stock: the cost is the average of the rolls
+  const costLabel = roll ? t("ui.fabric.costPerYard") : L("costPrice");
   return (
     <>
-      <p className="form-sub ff--full"><Icon name="roll" /> {t("ui.fabric.rollSection")}</p>
-      {!showCost ? null : costEditable
-        ? <Field label={t("ui.fabric.costPerYard")} error={err.costPrice} hint={t("ui.fabric.costPerYardHint")}><input className="input" type="number" min="0" step="any" value={yd.costYard} onChange={set("costYard")} placeholder={t("ui.fabric.costPerYard")} /></Field>
-        : <Field label={t("ui.fabric.costPerYard")} hint={t("ui.fabric.avgCostYardHint")}><input className="input packaging__total" readOnly tabIndex={-1} value={`${m(cost)} / yd`} /></Field>}
-      <Field label={t("ui.fabric.pricePerYard")} error={err.sellingPrice || err.yardPrice} hint={margin("priceYard")}><input className="input" type="number" min="0" step="any" value={yd.priceYard} onChange={set("priceYard")} placeholder={t("ui.fabric.pricePerYard")} /></Field>
-      <Field label={`${t("ui.fabric.wholesalePerYard")} ${t("ui.common.optional")}`} error={err.wholesalePrice || err.wholesaleYardPrice} hint={margin("wholesaleYard")}><input className="input" type="number" min="0" step="any" value={yd.wholesaleYard} onChange={set("wholesaleYard")} placeholder={t("ui.fabric.wholesalePerYard")} /></Field>
-      <Field label={`${t("ui.fabric.rollPerYard")} ${t("ui.common.optional")}`} error={err.rollRate} hint={margin("rollYard") || t("ui.fabric.rollPerYardHint")}><input className="input" type="number" min="0" step="any" value={yd.rollYard} onChange={set("rollYard")} placeholder={t("ui.fabric.rollPerYard")} /></Field>
-      <Field label={`${t("ui.fabric.minCutYd")} ${t("ui.common.optional")}`} error={err.minCut} hint={t("ui.fabric.minCutYdHint")}><input className="input" type="number" min="0" step="any" value={yd.minCutYd} onChange={set("minCutYd")} placeholder="yd" /></Field>
-      <Field label={`${t("ui.fabric.remnantYd")} ${t("ui.common.optional")}`} error={err.remnantLength} hint={t("ui.fabric.remnantYdHint")}><input className="input" type="number" min="0" step="any" value={yd.remnantYd} onChange={set("remnantYd")} placeholder="yd" /></Field>
-      {showCost && (cost > 0 || Number(yd.priceYard) > 0) && <p className="muted ff--full">{fill(t("ui.fabric.perMeterLine"), { cost: m(r4(cost / YARD_M)), price: m(r4((Number(yd.priceYard) || 0) / YARD_M)) })}</p>}
+      <Field label={t("ui.common.name")} error={err.name}><input className="input" value={f.name} onChange={set("name")} placeholder={t("ui.products.namePh")} /></Field>
+      {pick("category", asOptions(cat.categories), (v) => setF((x) => ({ ...x, category: v, subcategory: v === x.category ? x.subcategory : "" })))}
+      {pick("subcategory", asOptions(cat.subcategoriesOf(f.category)))}
+      {pick("shade", colorOptions)}
+      {plain(L("packSize"), "packSize", { placeholder: t("ui.products.widthPh") })}
+      <Field label={t("ui.common.supplier")} error={err.supplierId}>
+        <select className="input" value={f.supplierId} onChange={set("supplierId")}>
+          <option value="">—</option>
+          {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </Field>
+      <Field label={L("unit")} error={err.unit || err.tracking} hint={rollLocked ? t("ui.fabric.rollUnitLocked") : undefined}>
+        <select className="input" value={roll ? "roll" : f.unit} onChange={(e) => chooseUnit(e.target.value)} disabled={rollLocked && roll}>
+          {units.filter((u) => !(u === "roll" && rollLocked && !roll)).map((u) => <option key={u} value={u}>{unitFull(t, u)}</option>)}
+        </select>
+      </Field>
+      {costView && (fixedCost
+        ? <Field label={costLabel}><input className="input packaging__total" readOnly tabIndex={-1} value={roll ? `${m(r4((Number(f.costPrice) || 0) * YARD_M))} / yd` : m(Number(f.costPrice) || 0)} /></Field>
+        : num(costLabel, "costPrice", "costYard", err.costPrice))}
+      {num(roll ? t("ui.fabric.pricePerYard") : L("sellingPrice"), "sellingPrice", "priceYard", err.sellingPrice || err.yardPrice)}
+      {num(t(roll ? "ui.fabric.wholesalePerYard" : "ui.products.wholesalePrice"), "wholesalePrice", "wholesaleYard", err.wholesalePrice || err.wholesaleYardPrice)}
+      {num(`${L("lowStockAlert")}${roll ? " (yd)" : ""}`, "minStock", "minStockYd", err.minStock)}
+      <div className="ff ff--full fabric-more">
+        <button type="button" className="link-btn" aria-expanded={more} onClick={() => setOpen(!more)}><Icon name={more ? "minus" : "plus"} /> {t(more ? "ui.fabric.lessDetails" : "ui.fabric.moreDetails")}</button>
+      </div>
+      {more && (
+        <>
+          <Field label={t("ui.products.sku")} error={err.sku} hint={err.sku === "duplicate" && usedBy ? fill(t("ui.products.skuUsedBy"), { name: usedBy }) : undefined}>
+            <input className="input" value={f.sku} onChange={set("sku")} placeholder={t("ui.products.sku")} />
+          </Field>
+          {pick("brand", asOptions(cat.brands))}
+          {plain(L("formula"), "formula")}
+          {plain(L("modelNumber"), "modelNumber")}
+          {plain(L("genericName"), "genericName", { placeholder: t("ui.products.compositionPh") })}
+          {plain(t("ui.fabric.shadeCode"), "shadeCode", { maxLength: 40 })}
+          {plain(t("ui.fabric.gsm"), "gsm", { type: "number", min: "0", step: "any", placeholder: "g/m²" })}
+          {roll && num(t("ui.fabric.rollPerYard"), "rollRate", "rollYard", err.rollRate)}
+          {roll && num(t("ui.fabric.minCutYd"), "minCut", "minCutYd", err.minCut)}
+          {roll && num(t("ui.fabric.remnantYd"), "remnantLength", "remnantYd", err.remnantLength)}
+          {num(`${t("ui.products.minPrice")}${roll ? " / yd" : ""}`, "minPrice", "minPriceYd", err.minPrice)}
+          <Field label={t("ui.pricing.priceEdit")} error={err.priceEdit}>
+            <select className="input" value={f.priceEdit || "permission"} onChange={set("priceEdit")}>
+              {PRICE_EDIT.map((x) => <option key={x} value={x}>{t(`ui.pricing.priceEditOptions.${x}`)}</option>)}
+            </select>
+          </Field>
+          <Field label={t("ui.products.productStatus")}>
+            <select className="input" value={f.isActive ? "active" : "archived"} onChange={(e) => setF((x) => ({ ...x, isActive: e.target.value === "active" }))}>
+              <option value="active">{t("ui.products.statusValues.active")}</option>
+              <option value="archived">{t("ui.products.statusValues.archived")}</option>
+            </select>
+          </Field>
+          <Field label={t("ui.common.description")} full><textarea className="input" rows={2} value={f.description} onChange={set("description")} placeholder={t("ui.common.description")} /></Field>
+        </>
+      )}
     </>
   );
 }
@@ -548,7 +611,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
           </div>
         </div>
 
-        <div className="ff ff--full">
+        <div className={"ff" + (profile.fabric ? "" : " ff--full")}>
           <span className="ff__label">{t("ui.products.barcode")}</span>
           <div className="barcode-row">
             <input className={"input" + (err.barcode || owner ? " has-error" : "")} value={f.barcode} onChange={(e) => { setOwner(null); setF({ ...f, barcode: e.target.value }); }}
@@ -568,6 +631,10 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
           )}
         </div>
 
+        {profile.fabric ? (
+          <FabricFields f={f} setF={setF} set={set} yd={yd} setYd={setYd} err={err} cat={cat} L={L} suppliers={suppliers.data?.suppliers || []} units={units}
+            colorOptions={colorOptions} rollLocked={rollLocked} chooseUnit={chooseUnit} costView={costView} costEdit={costEdit} usedBy={usedBy} />
+        ) : (<>
         <Field label={t("ui.common.name")} error={err.name}><input className="input" value={f.name} onChange={set("name")} placeholder={t("ui.products.namePh")} /></Field>
         <Field label={t("ui.products.sku")} error={err.sku} hint={err.sku === "duplicate" && usedBy ? fill(t("ui.products.skuUsedBy"), { name: usedBy }) : undefined}>
           <input className="input" value={f.sku} onChange={set("sku")} placeholder={t("ui.products.sku")} />
@@ -645,21 +712,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             </Field>
           </>
         )}
-        {profile.fabric && (
-          <>
-            <Field label={`${L("modelNumber")} ${t("ui.common.optional")}`}><input className="input" value={f.modelNumber} onChange={set("modelNumber")} placeholder={L("modelNumber")} /></Field>
-            <Field label={`${L("genericName")} ${t("ui.common.optional")}`}><input className="input" value={f.genericName} onChange={set("genericName")} placeholder={t("ui.products.compositionPh")} /></Field>
-            <Field label={`${t("ui.fabric.shadeCode")} ${t("ui.common.optional")}`}><input className="input" value={f.shadeCode} onChange={set("shadeCode")} maxLength={40} placeholder={t("ui.fabric.shadeCode")} /></Field>
-            <Field label={`${t("ui.fabric.gsm")} ${t("ui.common.optional")}`} error={err.gsm}><input className="input" type="number" min="0" step="any" value={f.gsm} onChange={set("gsm")} placeholder="g/m²" /></Field>
-            <Field label={`${t("ui.common.supplier")} ${t("ui.common.optional")}`} error={err.supplierId}>
-              <select className="input" value={f.supplierId} onChange={set("supplierId")}>
-                <option value="">—</option>
-                {(suppliers.data?.suppliers || []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
-            </Field>
-          </>
-        )}
-        {profile.fashion && !profile.fabric && (
+        {profile.fashion && (
           <>
             <Field label={`${t("ui.products.modelStyle")} ${t("ui.common.optional")}`}><input className="input" value={f.modelNumber} onChange={set("modelNumber")} placeholder={t("ui.products.modelStyle")} /></Field>
             <Field label={`${t("ui.products.collection")} ${t("ui.common.optional")}`}>
@@ -733,9 +786,9 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             </Field>
           </>
         )}
-        <Field label={L("unit")} error={err.unit || err.tracking} hint={rollLocked ? t("ui.fabric.rollUnitLocked") : undefined}>
-          <select className="input" value={f.tracking === "roll" ? "roll" : f.unit} onChange={(e) => chooseUnit(e.target.value)} disabled={rollLocked && f.tracking === "roll"}>
-            {units.filter((u) => !(profile.fabric && u === "roll" && rollLocked)).map((u) => <option key={u} value={u}>{unitFull(t, u)}</option>)}
+        <Field label={L("unit")} error={err.unit || err.tracking}>
+          <select className="input" value={f.unit} onChange={(e) => chooseUnit(e.target.value)}>
+            {units.map((u) => <option key={u} value={u}>{unitFull(t, u)}</option>)}
           </select>
         </Field>
         {profile.serials && (
@@ -745,24 +798,22 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
         )}
         {profile.packaging && <PackagingEditor pack={pack} setPack={setPack} unit={f.unit} sellingPrice={f.sellingPrice} errors={err} />}
         {/* prices (every business type): cost (costs.view / costs.edit), retail, wholesale, minimum, and who may change the price at a sale */}
-        {fabricRoll ? <RollSection yd={yd} setYd={setYd} costEditable={!rollLocked && costEdit} showCost={costView} costPerMeter={Number(f.costPrice) || 0} err={err} /> : (<>
         {!costView ? null : profile.jewelry
           ? <Field label={L("costPrice")} error={err.costPrice} hint={jCost !== null ? fill(t("ui.jewelry.costFormula"), { net: jNet.toFixed(jRates.data?.weightDecimals ?? 3), rate: m(Number(f.costPerGram) || 0) }) : undefined}>
               <input className="input packaging__total" readOnly tabIndex={-1} value={jCost !== null ? m(jCost) : f.costPrice === "" ? "—" : m(Number(f.costPrice) || 0)} />
             </Field>
-          : (profile.fabric && f.tracking === "roll" && !isNew) || !costEdit
-            ? <Field label={L("costPrice")}><input className="input packaging__total" readOnly tabIndex={-1} value={f.tracking === "roll" ? `${m(Number(f.costPrice) || 0)} / m` : m(Number(f.costPrice) || 0)} /></Field>
+          : !costEdit
+            ? <Field label={L("costPrice")}><input className="input packaging__total" readOnly tabIndex={-1} value={m(Number(f.costPrice) || 0)} /></Field>
             : <Field label={L("costPrice")} error={err.costPrice}><input className="input" type="number" min="0" step="any" value={f.costPrice} onChange={set("costPrice")} placeholder={L("costPrice")} /></Field>}
         <Field label={profile.jewelry && f.pricingMode === "weight" ? t("ui.jewelry.fallbackPrice") : L("sellingPrice")} error={err.sellingPrice}><input className="input" type="number" min="0" step="any" value={f.sellingPrice} onChange={set("sellingPrice")} placeholder={L("sellingPrice")} /></Field>
         {!profile.hiddenFields?.includes("wholesalePrice") && <Field label={`${t("ui.products.wholesalePrice")} ${t("ui.common.optional")}`} error={err.wholesalePrice}><input className="input" type="number" min="0" step="any" value={f.wholesalePrice} onChange={set("wholesalePrice")} placeholder={t("ui.products.wholesalePrice")} /></Field>}
-        </>)}
-        <Field label={`${t("ui.products.minPrice")}${fabricRoll ? " / yd" : ""} ${t("ui.common.optional")}`} error={err.minPrice}><input className="input" type="number" min="0" step="any" value={fabricRoll ? yd.minPriceYd : f.minPrice} onChange={fabricRoll ? (e) => setYd((x) => ({ ...x, minPriceYd: e.target.value })) : set("minPrice")} placeholder={t("ui.products.minPrice")} /></Field>
+        <Field label={`${t("ui.products.minPrice")} ${t("ui.common.optional")}`} error={err.minPrice}><input className="input" type="number" min="0" step="any" value={f.minPrice} onChange={set("minPrice")} placeholder={t("ui.products.minPrice")} /></Field>
         <Field label={t("ui.pricing.priceEdit")} error={err.priceEdit}>
           <select className="input" value={f.priceEdit || "permission"} onChange={set("priceEdit")}>
             {PRICE_EDIT.map((x) => <option key={x} value={x}>{t(`ui.pricing.priceEditOptions.${x}`)}</option>)}
           </select>
         </Field>
-        <Field label={`${L("lowStockAlert")}${fabricRoll ? " (yd)" : ""}`} error={err.minStock}><input className="input" type="number" min="0" step="any" value={fabricRoll ? yd.minStockYd : f.minStock} onChange={fabricRoll ? (e) => setYd((x) => ({ ...x, minStockYd: e.target.value })) : set("minStock")} placeholder={L("lowStockAlert")} /></Field>
+        <Field label={L("lowStockAlert")} error={err.minStock}><input className="input" type="number" min="0" step="any" value={f.minStock} onChange={set("minStock")} placeholder={L("lowStockAlert")} /></Field>
         {profile.warranties && (
           <>
             <Field label={`${t("ui.warranty.duration")} ${t("ui.common.optional")}`} error={err.warrantyMonths}><input className="input" type="number" min="0" max="240" step="1" value={f.warrantyMonths} onChange={set("warrantyMonths")} placeholder={t("ui.warranty.duration")} /></Field>
@@ -797,6 +848,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
             <option value="archived">{t("ui.products.statusValues.archived")}</option>
           </select>
         </Field>
+        </>)}
 
         {/* packaging barcodes are no longer edited here; codes already saved are kept (loaded and sent back unchanged) */}
 
@@ -819,7 +871,7 @@ export function ProductForm({ product, onClose, onSaved, onOpen }) {
         <datalist id="category-options">{(options.data?.categories || []).map((c) => <option key={c.id} value={c.name} />)}</datalist>
         {/* opening stock: one quantity box (serial / IMEI products then ask for each number, fabric rolls for each roll) */}
         {canOpen && !noStock && (rollOpening ? (
-          <div className="ff ff--full"><span className="ff__label">{t("ui.products.openingTitle")}</span><RollEntry withCost value={op.rolls} onChange={(rolls) => setOp((x) => ({ ...x, rolls }))} errors={err} /></div>
+          <div className="ff ff--full"><span className="ff__label">{t("ui.products.openingTitle")}</span><RollEntry simple value={op.rolls} onChange={(rolls) => setOp((x) => ({ ...x, rolls }))} errors={err} /></div>
         ) : (<>
           <Field label={t("ui.products.openingTitle")} error={err.openingQty}>
             <input className="input" type="number" min="0" max={f.uniqueItem ? 1 : undefined} step={serialTracked || f.uniqueItem ? 1 : "any"} inputMode="decimal" value={op.qty} onChange={setOpQty} placeholder={t("ui.products.openingPh")} />

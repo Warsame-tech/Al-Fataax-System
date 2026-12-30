@@ -1312,6 +1312,12 @@ textarea.input { min-height: 64px; resize: vertical; padding-top: 8px; }
 .roll-entry__verified small { font-size: .72rem; font-weight: 700; }
 .roll-entry .input { width: 100%; min-width: 0; }
 .stock-lines__batch .roll-entry { width: 100%; }
+/* the product form: part of the form, without its own frame */
+.roll-entry--simple { padding: 0; border: 0; background: none; }
+.roll-entry--simple .roll-entry__quick { grid-template-columns: 1fr 1.4fr auto auto auto; align-items: center; }
+.roll-entry--simple .input { text-align: left; }
+.roll-entry--simple .roll-entry__row { grid-template-columns: 26px 1fr 1fr 34px; }
+.fabric-more .link-btn { display: inline-flex; align-items: center; gap: 6px; justify-self: start; }
 .roll-entry__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .seg--sm button { min-height: 32px; padding: 4px 10px; font-size: .84rem; }
 .is-pos { color: #11683f; }
@@ -1360,9 +1366,11 @@ textarea.input { min-height: 64px; resize: vertical; padding-top: 8px; }
 @media (max-width: 640px) {
   .roll-entry__quick { grid-template-columns: 1fr 1fr; }
   .roll-entry__quick .btn { grid-column: 1 / -1; }
+  .roll-entry--simple .roll-entry__quick { grid-template-columns: 1fr 1fr; }
   /* phones: ID, declared, verified on the first line; dye lot, cost and remove below */
   .roll-entry__row, .roll-entry__rows.has-cost .roll-entry__row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding-bottom: 6px; border-bottom: 1px dotted #d5d9e6; }
   .roll-entry__no, .roll-entry__row--head { display: none; }
+  .roll-entry--simple .roll-entry__row { grid-template-columns: 1fr 1fr 34px; }
 }
 
 /* ---------- Restaurant & cafe ---------- */

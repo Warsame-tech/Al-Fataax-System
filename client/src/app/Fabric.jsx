@@ -55,9 +55,10 @@ export function fabricPrice(p, roll, unit, priceList = "retail") {
  * value: { unit: "meter" | "yard", rolls: [{ code, declared, verified, dyeLot, cost }] }. unitFixed: the unit comes from the line (purchases).
  * withCost: each roll's own cost (opening stock, stock in; purchases take the line's price instead).
  * Quick fill: the same declared / verified length (and dye lot) for n rolls (e.g. 10 rolls, 50 declared, 48.5 verified).
+ * simple (product form): ID and one length per roll, without the frame, titles, dye lot and cost.
  * Paste: a packing list, one roll per line — "ID length" or "ID, declared, verified" (tabs, commas or spaces).
  */
-export function RollEntry({ value, onChange, unitFixed = null, errors = {}, field = "rolls", withCost = false }) {
+export function RollEntry({ value, onChange, unitFixed = null, errors = {}, field = "rolls", withCost = false, simple = false }) {
   const { t } = useLanguage();
   const unit = unitFixed || value.unit || "yard";
   const rows = value.rolls || [];
@@ -75,6 +76,7 @@ export function RollEntry({ value, onChange, unitFixed = null, errors = {}, fiel
   const pasted = (pasting || "").split(/\r?\n/).map((line) => line.trim().split(/[\t,;]+|\s+/).filter(Boolean)).filter((x) => x.length >= 2 && Number(x[1]) > 0)
     .map((x) => ({ code: x[0], declared: x[1], verified: Number(x[2]) > 0 ? x[2] : x[1], dyeLot: x[3] || "", cost: "" }));
   const usePaste = () => { set({ rolls: [...kept(), ...pasted].slice(0, 200) }); setPasting(null); };
+  const setLength = (i, v) => set({ rolls: rows.map((r, j) => (j === i ? { ...r, declared: v, verified: v } : r)) });
   const next = (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
@@ -83,21 +85,26 @@ export function RollEntry({ value, onChange, unitFixed = null, errors = {}, fiel
   };
   const sum = (k) => q4(rows.reduce((s, r) => s + (Number(k === "declared" ? r.declared || r.verified : r.verified) || 0), 0));
   const u = unit === "yard" ? "yd" : "m";
+  const unitSwitch = !unitFixed && (
+    <div className="seg seg--sm">{["yard", "meter"].map((x) => <button key={x} type="button" aria-pressed={unit === x} onClick={() => set({ unit: x })}>{t(`ui.fabric.unitsLong.${x}`)}</button>)}</div>
+  );
+  const lengthPh = `${t(simple ? "ui.fabric.rollLength" : "ui.fabric.declared")} (${u})`;
   return (
-    <div className="roll-entry" ref={boxRef}>
-      <div className="roll-entry__top">
-        <strong><Icon name="roll" /> {t("ui.fabric.rolls")}</strong>
-        {!unitFixed && (
-          <div className="seg seg--sm">{["yard", "meter"].map((x) => <button key={x} type="button" aria-pressed={unit === x} onClick={() => set({ unit: x })}>{t(`ui.fabric.unitsLong.${x}`)}</button>)}</div>
-        )}
-      </div>
+    <div className={"roll-entry" + (simple ? " roll-entry--simple" : "")} ref={boxRef}>
+      {!simple && (
+        <div className="roll-entry__top">
+          <strong><Icon name="roll" /> {t("ui.fabric.rolls")}</strong>
+          {unitSwitch}
+        </div>
+      )}
       <div className="roll-entry__quick">
         <input className="input input--sm" type="number" min="1" step="1" value={quick.n} onChange={(e) => setQuick({ ...quick, n: e.target.value })} placeholder={t("ui.fabric.count")} aria-label={t("ui.fabric.count")} />
-        <input className="input input--sm" type="number" min="0" step="any" value={quick.declared} onChange={(e) => setQuick({ ...quick, declared: e.target.value })} placeholder={`${t("ui.fabric.declared")} (${u})`} aria-label={t("ui.fabric.declared")} />
-        <input className="input input--sm" type="number" min="0" step="any" value={quick.verified} onChange={(e) => setQuick({ ...quick, verified: e.target.value })} placeholder={`${t("ui.fabric.verified")} (${u})`} aria-label={t("ui.fabric.verified")} />
-        <input className="input input--sm" value={quick.dyeLot} onChange={(e) => setQuick({ ...quick, dyeLot: e.target.value })} placeholder={t("ui.fabric.dyeLot")} aria-label={t("ui.fabric.dyeLot")} maxLength={40} />
+        <input className="input input--sm" type="number" min="0" step="any" value={quick.declared} onChange={(e) => setQuick({ ...quick, declared: e.target.value })} placeholder={lengthPh} aria-label={lengthPh} />
+        {!simple && <input className="input input--sm" type="number" min="0" step="any" value={quick.verified} onChange={(e) => setQuick({ ...quick, verified: e.target.value })} placeholder={`${t("ui.fabric.verified")} (${u})`} aria-label={t("ui.fabric.verified")} />}
+        {!simple && <input className="input input--sm" value={quick.dyeLot} onChange={(e) => setQuick({ ...quick, dyeLot: e.target.value })} placeholder={t("ui.fabric.dyeLot")} aria-label={t("ui.fabric.dyeLot")} maxLength={40} />}
         <button type="button" className="btn btn--outline btn--sm" onClick={fillRows} disabled={!(Number(quick.n) > 0) || !(Number(quick.declared || quick.verified) > 0)}><Icon name="copy" /><span>{fill(t("ui.fabric.fillN"), { n: Number(quick.n) || 0 })}</span></button>
         <button type="button" className="btn btn--outline btn--sm" onClick={() => setPasting(pasting === null ? "" : null)} aria-expanded={pasting !== null}><Icon name="download" /><span>{t("ui.fabric.paste")}</span></button>
+        {simple && unitSwitch}
       </div>
       {pasting !== null && (
         <div className="roll-entry__paste">
@@ -106,7 +113,19 @@ export function RollEntry({ value, onChange, unitFixed = null, errors = {}, fiel
         </div>
       )}
       {errors[field] && <span className="ff__error">{t(`ui.errors.${errors[field]}`)}</span>}
-      {rows.length > 0 && (
+      {simple && rows.length > 0 && (
+        <div className="roll-entry__rows">
+          {rows.map((r, i) => (
+            <div key={i} className="roll-entry__row">
+              <span className="roll-entry__no">{i + 1}</span>
+              <input className={"input input--sm" + (errors[`${field}.${i}.code`] ? " has-error" : "")} value={r.code} onChange={(e) => setRow(i, "code", e.target.value)} onKeyDown={next} placeholder={`${t("ui.fabric.rollId")} (${t("ui.fabric.auto")})`} aria-label={t("ui.fabric.rollId")} maxLength={40} />
+              <input className={"input input--sm" + (errors[`${field}.${i}.verified`] || errors[`${field}.${i}.declared`] ? " has-error" : "")} type="number" min="0" step="any" value={r.verified} onChange={(e) => setLength(i, e.target.value)} onKeyDown={next} placeholder={lengthPh} aria-label={lengthPh} />
+              <button type="button" className="icon-btn" onClick={() => set({ rolls: rows.filter((_, j) => j !== i) })} aria-label={t("ui.common.remove")}><Icon name="x" /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      {!simple && rows.length > 0 && (
         <div className={"roll-entry__rows" + (withCost ? " has-cost" : "")}>
           <div className="roll-entry__row roll-entry__row--head" aria-hidden="true"><span>#</span><span>{t("ui.fabric.rollId")}</span><span>{t("ui.fabric.declared")} ({u})</span><span>{t("ui.fabric.verified")} ({u})</span>
             <span>{t("ui.fabric.dyeLot")}</span>{withCost && <span>{t("ui.fabric.rollCost")}</span>}<span /></div>
@@ -132,10 +151,11 @@ export function RollEntry({ value, onChange, unitFixed = null, errors = {}, fiel
       {withCost && rows.length > 0 && <small className="ff__hint">{t("ui.fabric.rollCostHint")}</small>}
       <div className="roll-entry__foot">
         <button type="button" className="btn btn--outline btn--sm" onClick={() => set({ rolls: [...rows, { code: "", declared: "", verified: "", dyeLot: rows.at(-1)?.dyeLot || "", cost: "" }] })}><Icon name="plus" /><span>{t("ui.fabric.addRoll")}</span></button>
-        {rows.length > 0 && <span className="muted">{fill(t("ui.fabric.entryTotals"), { n: rows.length, declared: `${qty(sum("declared"))} ${u}`, verified: `${qty(sum("verified"))} ${u}` })}
+        {simple && rows.length > 0 && <span className="muted">{fill(t("ui.fabric.rollsCount"), { n: rows.length })} · {qty(sum("verified"))} {u}</span>}
+        {!simple && rows.length > 0 && <span className="muted">{fill(t("ui.fabric.entryTotals"), { n: rows.length, declared: `${qty(sum("declared"))} ${u}`, verified: `${qty(sum("verified"))} ${u}` })}
           {unit === "yard" ? ` = ${qty(toMeters(sum("verified"), "yard"))} m` : ` = ${yardText(sum("verified"))}`}</span>}
       </div>
-      <small className="ff__hint">{t("ui.fabric.entryHelp")}</small>
+      {!simple && <small className="ff__hint">{t("ui.fabric.entryHelp")}</small>}
     </div>
   );
 }
